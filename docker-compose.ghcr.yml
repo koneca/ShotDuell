@@ -1,0 +1,26 @@
+# Installation mit einem veröffentlichten Image statt lokalem Docker-Build.
+# SHOTDUELL_IMAGE kann bei Bedarf in .env überschrieben werden.
+services:
+  shotduell:
+    image: "${SHOTDUELL_IMAGE:-ghcr.io/koneca/shotduell:1.0.1}"
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      DATA_DIR: /data
+      TZ: "${TZ:-Europe/Berlin}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      TRUST_PROXY: "${TRUST_PROXY:-false}"
+      PUBLIC_ORIGIN: "${PUBLIC_ORIGIN:-}"
+      ADMIN_INITIAL_PASSWORD: "${ADMIN_INITIAL_PASSWORD:-}"
+      BAR_INITIAL_PIN: "${BAR_INITIAL_PIN:-}"
+    volumes:
+      - shotduell_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  shotduell_data:

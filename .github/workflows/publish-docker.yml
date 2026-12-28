@@ -1,0 +1,133 @@
+name: Docker-Image veröffentlichen
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shotduell-ghcr-publish
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Version prüfen und Anwendung testen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image: ${{ steps.release.outputs.image }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Versionsnummer und Image-Namen bestimmen
+        id: release
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+
+          version = json.loads(Path("package.json").read_text())["version"]
+          if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version):
+              raise SystemExit("Nur stabile Versionsnummern X.Y.Z werden veröffentlicht.")
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              if os.environ["GITHUB_REF_TYPE"] != "tag" or os.environ["GITHUB_REF_NAME"] != "v" + version:
+                  raise SystemExit("Der Git-Tag muss zur Version in package.json passen.")
+          elif os.environ["GITHUB_REF_TYPE"] != "branch" or os.environ["GITHUB_REF_NAME"] != os.environ["DEFAULT_BRANCH"]:
+              raise SystemExit("Manuelle Veröffentlichung nur vom Standardbranch.")
+          for path in ["apps/backend/package.json", "apps/frontend/package.json", "packages/shared/package.json"]:
+              if json.loads(Path(path).read_text())["version"] != version:
+                  raise SystemExit(f"Abweichende Versionsnummer: {path}")
+          image = "ghcr.io/" + os.environ["GITHUB_REPOSITORY"].lower()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"image={image}", file=out)
+              print(f"version={version}", file=out)
+          PY
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - name: Docker-Container testen
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health; then
+              echo
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose ps
+          exit 1
+
+      # Nur der temporäre GitHub-Actions-Testcontainer wird entfernt.
+      - name: Testcontainer entfernen
+        if: always()
+        run: docker compose down -v
+
+  publish:
+    name: Docker-Image in GHCR veröffentlichen
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: QEMU für mehrere CPU-Architekturen einrichten
+        uses: docker/setup-qemu-action@v4
+
+      - name: Buildx einrichten
+        uses: docker/setup-buildx-action@v4
+
+      - name: Bei GitHub Container Registry anmelden
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker-Image bauen und veröffentlichen
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ needs.verify.outputs.image }}:${{ needs.verify.outputs.version }}
+            ${{ needs.verify.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.title=ShotDuell
+            org.opencontainers.image.description=Self-hosted Team-Erfassung und Live-Dashboard
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
+          sbom: true
+          provenance: mode=min
+
+      - name: Veröffentlichtes Image anzeigen
+        env:
+          IMAGE: ${{ needs.verify.outputs.image }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+          printf 'Image: `%s:%s`\n\nAuch verfügbar unter `%s:latest`.\n' "$IMAGE" "$VERSION" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
