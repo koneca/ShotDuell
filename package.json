@@ -1,0 +1,31 @@
+{
+  "name": "shotduell",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @shotduell/backend\" \"npm run dev -w @shotduell/frontend\"",
+    "build": "npm run build -w @shotduell/frontend && npm run typecheck",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "start": "npm run start -w @shotduell/backend",
+    "test": "vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
+    "format": "prettier --write apps packages tests scripts *.json *.ts",
+    "format:check": "prettier --check apps packages tests scripts *.json *.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.1.2",
+    "prettier": "^3.10.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.2.0"
+  }
+}

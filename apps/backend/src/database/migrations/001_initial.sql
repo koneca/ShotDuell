@@ -1,0 +1,10 @@
+CREATE TABLE config(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE events(id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','active','ended','archived')), created_at INTEGER NOT NULL, started_at INTEGER, ended_at INTEGER, branding TEXT, dashboard TEXT);
+CREATE UNIQUE INDEX only_one_active ON events(status) WHERE status='active';
+CREATE TABLE media(id TEXT PRIMARY KEY, filename TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE teams(id TEXT PRIMARY KEY, event_id TEXT NOT NULL REFERENCES events(id), name TEXT NOT NULL, short_name TEXT NOT NULL DEFAULT '', color TEXT NOT NULL, emoji TEXT NOT NULL DEFAULT '', logo_id TEXT REFERENCES media(id), sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)));
+CREATE INDEX team_event ON teams(event_id);
+CREATE TABLE shots(id TEXT PRIMARY KEY, team_id TEXT NOT NULL REFERENCES teams(id), timestamp INTEGER NOT NULL, delta INTEGER NOT NULL CHECK(delta<>0), request_id TEXT NOT NULL UNIQUE, session_id TEXT NOT NULL, reverse_of TEXT UNIQUE REFERENCES shots(id), note TEXT NOT NULL DEFAULT '');
+CREATE INDEX shots_team_time ON shots(team_id,timestamp);
+CREATE TABLE sessions(id TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN('admin','bar')), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE audit(id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp INTEGER NOT NULL, role TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL);

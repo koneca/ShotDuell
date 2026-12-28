@@ -1,0 +1,33 @@
+{
+  "name": "@shotduell/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/server.ts",
+    "start": "node --experimental-strip-types src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shotduell/shared": "*",
+    "express": "^5.1.0",
+    "socket.io": "^4.8.1",
+    "better-sqlite3": "^12.0.0",
+    "drizzle-orm": "^0.44.0",
+    "argon2": "^0.44.0",
+    "zod": "^3.25.0",
+    "helmet": "^8.1.0",
+    "express-rate-limit": "^7.5.0",
+    "cookie-parser": "^1.4.7",
+    "multer": "^2.0.2",
+    "sharp": "^0.34.2",
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cookie-parser": "^1.4.8",
+    "@types/multer": "^2.0.0",
+    "@types/adm-zip": "^0.5.7"
+  }
+}
