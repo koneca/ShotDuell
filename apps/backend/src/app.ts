@@ -301,9 +301,9 @@ export function makeApp(notify: (type: string, revision: number) => void = () =>
     });
     api.delete('/' + (kind === 'dashboard' ? 'settings' : kind) + '/override', admin, (req, res) => {
       const eventId = id.parse(req.query.eventId);
-      resetSettings(kind, eventId);
+      const value = resetSettings(kind, eventId);
       signal(req, kind + ':updated', eventId);
-      res.json({ ok: true });
+      res.json({ ok: true, value });
     });
   }
   api.post('/media', admin, imageUpload.single('file'), async (req, res) => {

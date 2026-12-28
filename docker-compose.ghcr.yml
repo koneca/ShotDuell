@@ -2,7 +2,7 @@
 # SHOTDUELL_IMAGE kann bei Bedarf in .env überschrieben werden.
 services:
   shotduell:
-    image: "${SHOTDUELL_IMAGE:-ghcr.io/koneca/shotduell:1.0.1}"
+    image: "${SHOTDUELL_IMAGE:-ghcr.io/koneca/shotduell:1.0.2}"
     restart: unless-stopped
     init: true
     ports:

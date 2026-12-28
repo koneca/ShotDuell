@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 1.0.2
+
+- Aktives Event ist beim Öffnen und Neuladen der Branding- und Dashboard-Einstellungen vorausgewählt; globale Auswahl bleibt manuell möglich.
+- Deutliche Kennzeichnung von bearbeiteter Veranstaltung und Auswirkung auf die Live-Anzeige; Schnellaktion zum aktiven Event.
+- „Standard übernehmen“ entfernt nach Bestätigung nur den jeweiligen Event-Override und speichert sofort.
+- „Werkseinstellungen“ stellt nach Bestätigung nur den jeweiligen globalen Einstellungsbereich wieder her. Historische und individuell konfigurierte Events, Teams, Buchungen, Medien und Zugangsdaten bleiben erhalten.
+- Tests gegen unbeabsichtigtes Editieren des globalen Standards, Abbruch des Dialogs und Live-Update nach Reset.
+- README mit aktualisierten Beispiel-Screenshots, GHCR-Workflow und separater Compose-Datei für veröffentlichte Images. Keine Datenbankmigration erforderlich.
+
 ## 1.0.1
 
 - Dashboard-Uhr mit Sekunden.

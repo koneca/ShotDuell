@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -55,6 +55,9 @@ const nav = [
 type Global = { branding: Branding; dashboard: DashboardSettings; autoBackup: boolean };
 type Context = {
   events: EventRecord[];
+  activeEvent: EventRecord | null;
+  ready: boolean;
+  busy: boolean;
   selected: string;
   setSelected: (id: string) => void;
   snapshot: Snapshot | null;
@@ -130,7 +133,11 @@ const demoPreview: Snapshot = {
 const EventSelect = ({ ctx, global = false }: { ctx: Context; global?: boolean }) => (
   <label className="event-select">
     Veranstaltung
-    <select value={ctx.selected} onChange={(e) => ctx.setSelected(e.target.value)}>
+    <select
+      value={ctx.selected}
+      disabled={global && (!ctx.ready || ctx.busy)}
+      onChange={(e) => ctx.setSelected(e.target.value)}
+    >
       {global && <option value="">Globaler Standard</option>}
       {!global && <option value="">Event auswählen</option>}
       {ctx.events.map((e) => (
@@ -144,6 +151,111 @@ const EventSelect = ({ ctx, global = false }: { ctx: Context; global?: boolean }
 const stateLabel = (status: string) =>
   ({ draft: 'Entwurf', active: 'Aktiv', ended: 'Beendet', archived: 'Archiviert' })[status] ?? status;
 const editable = (s: Snapshot | null) => !!s?.event && ['draft', 'active'].includes(s.event.status);
+// A settings page always makes the persisted target explicit. Editing the
+// global default does not overwrite existing event-specific overrides.
+function SettingsScope({ ctx }: { ctx: Context }) {
+  const event = ctx.events.find((e) => e.id === ctx.selected) ?? ctx.snapshot?.event;
+  const isLive = !!ctx.selected && ctx.selected === ctx.activeEvent?.id;
+  return (
+    <section className="settings-scope" aria-label="Bearbeitungsbereich">
+      <EventSelect ctx={ctx} global />
+      <div className="settings-scope-info">
+        {!ctx.ready ? (
+          <span className="muted">Einstellungen werden geladen …</span>
+        ) : ctx.selected ? (
+          <>
+            <div className="actions">
+              <strong>Bearbeitet: {event?.name ?? 'Veranstaltung'}</strong>
+              {event && (
+                <span className={'pill ' + (isLive ? 'active' : '')}>{stateLabel(event.status)}</span>
+              )}
+              {isLive && <span className="pill active">Live-Dashboard</span>}
+            </div>
+            <small className="muted">
+              {isLive
+                ? 'Gespeicherte Änderungen erscheinen direkt im Live-Dashboard.'
+                : editable(ctx.snapshot)
+                  ? 'Änderungen betreffen nur diese Veranstaltung, nicht das aktuelle Live-Dashboard.'
+                  : 'Diese Veranstaltung ist abgeschlossen oder wird geladen. Bearbeitung ist nicht möglich.'}
+            </small>
+          </>
+        ) : (
+          <>
+            <strong>Bearbeitet: Globaler Standard</strong>
+            <small className="muted">
+              Gilt nur für Events ohne eigene Einstellungen. Events mit eigenen Einstellungen bleiben
+              unverändert.
+            </small>
+          </>
+        )}
+        {ctx.ready && ctx.activeEvent && !isLive && (
+          <button
+            type="button"
+            className="button secondary scope-live-button"
+            disabled={ctx.busy}
+            onClick={() => ctx.setSelected(ctx.activeEvent!.id)}
+          >
+            Aktives Event bearbeiten
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+function ResetSettingsButton({
+  ctx,
+  kind,
+  onReset,
+  disabled,
+}: {
+  ctx: Context;
+  kind: 'branding' | 'dashboard';
+  onReset: (value: Branding | DashboardSettings) => void;
+  disabled: boolean;
+}) {
+  const endpoint = kind === 'branding' ? '/branding' : '/settings';
+  const name = kind === 'branding' ? 'Branding' : 'Dashboard';
+  const global = !ctx.selected;
+  const confirmReset = async () => {
+    const eventName = ctx.snapshot?.event?.name ?? 'diese Veranstaltung';
+    const prompt = global
+      ? name +
+        ' auf Werkseinstellungen zurücksetzen? Der globale Standard wird sofort gespeichert. Events mit eigenen Einstellungen und alle Veranstaltungsdaten bleiben unverändert. Ungespeicherte Änderungen gehen verloren.'
+      : name +
+        ' für „' +
+        eventName +
+        '“ auf den globalen Standard zurücksetzen? Eigene Event-Einstellungen und ungespeicherte Änderungen gehen verloren. Teams und Buchungen bleiben erhalten.';
+    if (!confirm(prompt)) return;
+    await ctx.run(
+      async () => {
+        const value = global
+          ? await api<Branding | DashboardSettings>(
+              endpoint,
+              'PATCH',
+              kind === 'branding' ? defaultBranding : defaultDashboard,
+            )
+          : (
+              await api<{ ok: boolean; value: Branding | DashboardSettings }>(
+                eventPath(endpoint + '/override', ctx.selected),
+                'DELETE',
+              )
+            ).value;
+        onReset(structuredClone(value));
+      },
+      global ? name + ' auf Werkseinstellungen zurückgesetzt' : 'Globaler Standard übernommen',
+    );
+  };
+  return (
+    <button
+      type="button"
+      className="button secondary"
+      disabled={disabled}
+      onClick={() => void confirmReset()}
+    >
+      {global ? 'Werkseinstellungen' : 'Standard übernehmen'}
+    </button>
+  );
+}
 const newTeam: TeamInput = {
   name: '',
   shortName: '',
@@ -620,12 +732,36 @@ function timelinePreview(s: Snapshot): Snapshot {
   };
 }
 function DashboardAdmin({ ctx }: { ctx: Context }) {
-  const source = ctx.selected ? ctx.snapshot?.dashboard : ctx.global?.dashboard,
-    [value, setValue] = useState<DashboardSettings>(defaultDashboard);
+  const source = ctx.selected ? ctx.snapshot?.dashboard : ctx.global?.dashboard;
+  return (
+    <>
+      <div className="heading-row">
+        <div>
+          <p className="eyebrow">Anzeige</p>
+          <h1>Dashboard</h1>
+          <p>Layout, Teambegrenzung und automatische Rotation.</p>
+        </div>
+        <Link className="button secondary" to="/dashboard" target="_blank">
+          <ExternalLink size={16} /> Live öffnen
+        </Link>
+      </div>
+      <SettingsScope ctx={ctx} />
+      {!ctx.ready || !source ? (
+        <p className="muted" role="status">
+          Einstellungen werden geladen …
+        </p>
+      ) : (
+        <DashboardForm key={ctx.selected || 'global'} ctx={ctx} source={source} />
+      )}
+    </>
+  );
+}
+function DashboardForm({ ctx, source }: { ctx: Context; source: DashboardSettings }) {
+  const [value, setValue] = useState<DashboardSettings>(() => structuredClone(source));
   useEffect(() => {
-    if (source) setValue(structuredClone(source));
+    setValue(structuredClone(source));
   }, [ctx.selected, JSON.stringify(source)]);
-  const canSave = !ctx.selected || editable(ctx.snapshot);
+  const canSave = ctx.ready && !ctx.busy && (!ctx.selected || editable(ctx.snapshot));
   const set = <K extends keyof DashboardSettings>(key: K, v: DashboardSettings[K]) =>
     setValue((old) => ({ ...old, [key]: v }));
   const changeRotation = (i: number, patch: Partial<DashboardSettings['rotation'][number]>) =>
@@ -639,225 +775,193 @@ function DashboardAdmin({ ctx }: { ctx: Context }) {
     set('rotation', a);
   };
   return (
-    <>
-      <div className="heading-row">
-        <div>
-          <p className="eyebrow">Anzeige</p>
-          <h1>Dashboard</h1>
-          <p>Layout, Teambegrenzung und automatische Rotation.</p>
-        </div>
-        <Link className="button secondary" to="/dashboard" target="_blank">
-          <ExternalLink size={16} /> Live öffnen
-        </Link>
-      </div>
-      <EventSelect ctx={ctx} global />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ctx.run(
-            () => api(eventPath('/settings', ctx.selected), 'PATCH', value),
-            'Dashboard gespeichert',
-          );
-        }}
-      >
-        <section className="panel">
-          <h2>Darstellung</h2>
-          <div className="form-grid">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!canSave) return;
+        void ctx.run(
+          () => api(eventPath('/settings', ctx.selected), 'PATCH', value),
+          'Dashboard gespeichert',
+        );
+      }}
+    >
+      <section className="panel">
+        <h2>Darstellung</h2>
+        <div className="form-grid">
+          <label>
+            Layout
+            <select
+              value={value.layout}
+              onChange={(e) => set('layout', e.target.value as DashboardSettings['layout'])}
+            >
+              <option value="glasses">Vertikale Shotgläser</option>
+              <option value="vertical">Vertikale Balken</option>
+              <option value="horizontal">Horizontale Balken</option>
+              <option value="tiles">Team-Kacheln</option>
+            </select>
+          </label>
+          <label>
+            Sortierung der sichtbaren Teams
+            <select
+              value={value.sort}
+              onChange={(e) => set('sort', e.target.value as DashboardSettings['sort'])}
+            >
+              <option value="manual">Manuelle Reihenfolge</option>
+              <option value="count">Erfasster Wert (absteigend)</option>
+              <option value="name">Name</option>
+            </select>
+          </label>
+          <label>
+            Maximal angezeigte Teams
+            <select
+              value={value.teamLimit === null ? 'all' : 'limit'}
+              onChange={(e) => set('teamLimit', e.target.value === 'all' ? null : 6)}
+            >
+              <option value="limit">Begrenzt (Top-X)</option>
+              <option value="all">Alle Teams</option>
+            </select>
+          </label>
+          {value.teamLimit !== null && (
             <label>
-              Layout
-              <select
-                value={value.layout}
-                onChange={(e) => set('layout', e.target.value as DashboardSettings['layout'])}
-              >
-                <option value="glasses">Vertikale Shotgläser</option>
-                <option value="vertical">Vertikale Balken</option>
-                <option value="horizontal">Horizontale Balken</option>
-                <option value="tiles">Team-Kacheln</option>
-              </select>
-            </label>
-            <label>
-              Sortierung der sichtbaren Teams
-              <select
-                value={value.sort}
-                onChange={(e) => set('sort', e.target.value as DashboardSettings['sort'])}
-              >
-                <option value="manual">Manuelle Reihenfolge</option>
-                <option value="count">Erfasster Wert (absteigend)</option>
-                <option value="name">Name</option>
-              </select>
-            </label>
-            <label>
-              Maximal angezeigte Teams
-              <select
-                value={value.teamLimit === null ? 'all' : 'limit'}
-                onChange={(e) => set('teamLimit', e.target.value === 'all' ? null : 6)}
-              >
-                <option value="limit">Begrenzt (Top-X)</option>
-                <option value="all">Alle Teams</option>
-              </select>
-            </label>
-            {value.teamLimit !== null && (
-              <label>
-                Anzahl der sichtbaren Teams
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  required
-                  value={value.teamLimit}
-                  onChange={(e) => set('teamLimit', Number(e.target.value))}
-                />
-              </label>
-            )}
-            <label>
-              Zeitzone
-              <input value={value.timezone} required onChange={(e) => set('timezone', e.target.value)} />
-            </label>
-          </div>
-          <p className="muted">
-            Bei Begrenzung werden die höchsten erfassten Werte ausgewählt. Statistik, Bar und
-            Administration bleiben vollständig.
-          </p>
-          <div className="checks">
-            {(['animation', 'progress', 'hideCursor'] as const).map((key, i) => (
-              <label className="check-label" key={key}>
-                <input
-                  type="checkbox"
-                  checked={value[key]}
-                  onChange={(e) => set(key, e.target.checked)}
-                />
-                {['Animation', 'Fortschrittsbalken', 'Mauszeiger ausblenden'][i]}
-              </label>
-            ))}
-          </div>
-        </section>
-        <section className="panel">
-          <h2>Ansichtstitel & Zeitverlauf</h2>
-          <div className="form-grid">
-            <label>
-              Titel Teamübersicht
+              Anzahl der sichtbaren Teams
               <input
-                value={value.teamTitle}
-                maxLength={80}
-                onChange={(e) => set('teamTitle', e.target.value)}
-                placeholder="Leer = ausgeblendet"
-              />
-            </label>
-            <label>
-              Titel Zeitverlauf
-              <input
-                value={value.statisticsTitle}
-                maxLength={80}
-                onChange={(e) => set('statisticsTitle', e.target.value)}
-                placeholder="Leer = ausgeblendet"
-              />
-            </label>
-            <label>
-              Linienstärke des Zeitverlaufs: {value.lineWidth} px
-              <input
-                aria-label="Linienstärke des Zeitverlaufs"
-                type="range"
+                type="number"
                 min="1"
-                max="12"
-                step=".5"
-                value={value.lineWidth}
-                onChange={(e) => set('lineWidth', Number(e.target.value))}
+                max="100"
+                required
+                value={value.teamLimit}
+                onChange={(e) => set('teamLimit', Number(e.target.value))}
               />
             </label>
-          </div>
-          <p className="muted">
-            Leere Titel werden nicht angezeigt. Der Zeitverlauf bleibt unabhängig von der Teambegrenzung
-            und zeigt die Zeit der tatsächlichen Höchstwerte.
-          </p>
-        </section>
-        <section className="panel">
-          <h2>Ansichtswechsel</h2>
-          {value.rotation.map((r, i) => (
-            <div className="rotation-row" key={r.view}>
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={r.enabled}
-                  onChange={(e) => changeRotation(i, { enabled: e.target.checked })}
-                />
-                {{ teams: 'Teamübersicht', statistics: 'Statistik', summary: 'Eventübersicht' }[r.view]}
-              </label>
-              <label>
-                Dauer (Sek.)
-                <input
-                  type="number"
-                  min="5"
-                  max="600"
-                  value={r.seconds}
-                  onChange={(e) => changeRotation(i, { seconds: Number(e.target.value) })}
-                />
-              </label>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={i === 0}
-                onClick={() => swap(i, i - 1)}
-                title="Nach oben"
-              >
-                <ArrowUp size={18} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={i === 2}
-                onClick={() => swap(i, i + 1)}
-                title="Nach unten"
-              >
-                <ArrowDown size={18} />
-              </button>
-            </div>
+          )}
+          <label>
+            Zeitzone
+            <input value={value.timezone} required onChange={(e) => set('timezone', e.target.value)} />
+          </label>
+        </div>
+        <p className="muted">
+          Bei Begrenzung werden die höchsten erfassten Werte ausgewählt. Statistik, Bar und
+          Administration bleiben vollständig.
+        </p>
+        <div className="checks">
+          {(['animation', 'progress', 'hideCursor'] as const).map((key, i) => (
+            <label className="check-label" key={key}>
+              <input type="checkbox" checked={value[key]} onChange={(e) => set(key, e.target.checked)} />
+              {['Animation', 'Fortschrittsbalken', 'Mauszeiger ausblenden'][i]}
+            </label>
           ))}
-        </section>
-        {
-          <section className="panel preview-panel">
-            <h2>Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
-            <div className="admin-chart-preview">
-              <TeamChart snapshot={{ ...ctx.preview, dashboard: value }} />
-            </div>
-            <h2>Zeitverlauf-Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
-            <div className="admin-chart-preview">
-              <StatsChart snapshot={{ ...timelinePreview(ctx.preview), dashboard: value }} />
-            </div>
-          </section>
-        }
-        <div className="actions">
-          <button className="button primary" disabled={!canSave}>
-            Einstellungen speichern
-          </button>
-          {ctx.selected && (
+        </div>
+      </section>
+      <section className="panel">
+        <h2>Ansichtstitel & Zeitverlauf</h2>
+        <div className="form-grid">
+          <label>
+            Titel Teamübersicht
+            <input
+              value={value.teamTitle}
+              maxLength={80}
+              onChange={(e) => set('teamTitle', e.target.value)}
+              placeholder="Leer = ausgeblendet"
+            />
+          </label>
+          <label>
+            Titel Zeitverlauf
+            <input
+              value={value.statisticsTitle}
+              maxLength={80}
+              onChange={(e) => set('statisticsTitle', e.target.value)}
+              placeholder="Leer = ausgeblendet"
+            />
+          </label>
+          <label>
+            Linienstärke des Zeitverlaufs: {value.lineWidth} px
+            <input
+              aria-label="Linienstärke des Zeitverlaufs"
+              type="range"
+              min="1"
+              max="12"
+              step=".5"
+              value={value.lineWidth}
+              onChange={(e) => set('lineWidth', Number(e.target.value))}
+            />
+          </label>
+        </div>
+        <p className="muted">
+          Leere Titel werden nicht angezeigt. Der Zeitverlauf bleibt unabhängig von der Teambegrenzung
+          und zeigt die Zeit der tatsächlichen Höchstwerte.
+        </p>
+      </section>
+      <section className="panel">
+        <h2>Ansichtswechsel</h2>
+        {value.rotation.map((r, i) => (
+          <div className="rotation-row" key={r.view}>
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={r.enabled}
+                onChange={(e) => changeRotation(i, { enabled: e.target.checked })}
+              />
+              {{ teams: 'Teamübersicht', statistics: 'Statistik', summary: 'Eventübersicht' }[r.view]}
+            </label>
+            <label>
+              Dauer (Sek.)
+              <input
+                type="number"
+                min="5"
+                max="600"
+                value={r.seconds}
+                onChange={(e) => changeRotation(i, { seconds: Number(e.target.value) })}
+              />
+            </label>
             <button
               type="button"
-              className="button secondary"
-              disabled={!canSave}
-              onClick={() =>
-                void ctx.run(
-                  () => api(eventPath('/settings/override', ctx.selected), 'DELETE'),
-                  'Globaler Standard übernommen',
-                )
-              }
+              className="icon-btn"
+              disabled={i === 0}
+              onClick={() => swap(i, i - 1)}
+              title="Nach oben"
             >
-              Globalen Standard übernehmen
+              <ArrowUp size={18} />
             </button>
-          )}
-        </div>
-      </form>
-    </>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={i === 2}
+              onClick={() => swap(i, i + 1)}
+              title="Nach unten"
+            >
+              <ArrowDown size={18} />
+            </button>
+          </div>
+        ))}
+      </section>
+      {
+        <section className="panel preview-panel">
+          <h2>Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
+          <div className="admin-chart-preview">
+            <TeamChart snapshot={{ ...ctx.preview, dashboard: value }} />
+          </div>
+          <h2>Zeitverlauf-Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
+          <div className="admin-chart-preview">
+            <StatsChart snapshot={{ ...timelinePreview(ctx.preview), dashboard: value }} />
+          </div>
+        </section>
+      }
+      <div className="actions">
+        <button className="button primary" disabled={!canSave}>
+          Einstellungen speichern
+        </button>
+        <ResetSettingsButton
+          ctx={ctx}
+          kind="dashboard"
+          disabled={!canSave}
+          onReset={(next) => setValue(next as DashboardSettings)}
+        />
+      </div>
+    </form>
   );
 }
 function BrandingAdmin({ ctx }: { ctx: Context }) {
-  const source = ctx.selected ? ctx.snapshot?.branding : ctx.global?.branding,
-    [value, setValue] = useState<Branding>(defaultBranding);
-  useEffect(() => {
-    if (source) setValue(structuredClone(source));
-  }, [ctx.selected, JSON.stringify(source)]);
-  const set = <K extends keyof Branding>(key: K, v: Branding[K]) =>
-    setValue((old) => ({ ...old, [key]: v }));
-  const canSave = !ctx.selected || editable(ctx.snapshot);
+  const source = ctx.selected ? ctx.snapshot?.branding : ctx.global?.branding;
   return (
     <>
       <div className="heading-row">
@@ -867,228 +971,228 @@ function BrandingAdmin({ ctx }: { ctx: Context }) {
           <p>Gestalte die Live-Anzeige ohne Neustart oder erneuten Build.</p>
         </div>
       </div>
-      <EventSelect ctx={ctx} global />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ctx.run(
-            () => api(eventPath('/branding', ctx.selected), 'PATCH', value),
-            'Branding gespeichert',
-          );
-        }}
-      >
-        <section className="panel">
-          <h2>Identität</h2>
-          <div className="form-grid">
-            <label>
-              Anwendungsname
-              <input
-                required
-                maxLength={60}
-                value={value.name}
-                onChange={(e) => set('name', e.target.value)}
-              />
-            </label>
-            <label>
-              Untertitel
-              <input
-                maxLength={100}
-                value={value.subtitle}
-                onChange={(e) => set('subtitle', e.target.value)}
-              />
-            </label>
-            <label>
-              Footer-Text
-              <input
-                value={value.footer}
-                maxLength={140}
-                onChange={(e) => set('footer', e.target.value)}
-              />
-            </label>
-            <label>
-              Schrift
-              <select
-                value={value.font}
-                onChange={(e) => set('font', e.target.value as Branding['font'])}
-              >
-                <option value="system">System (Sans)</option>
-                <option value="rounded">Rounded</option>
-                <option value="mono">Monospace</option>
-              </select>
-            </label>
-          </div>
-          <div className="form-grid">
-            <Upload label="Logo" value={value.logoId} onChange={(v) => set('logoId', v)} />
-            <Upload
-              label="Hintergrundbild"
-              value={value.backgroundId}
-              onChange={(v) => set('backgroundId', v)}
+      <SettingsScope ctx={ctx} />
+      {!ctx.ready || !source ? (
+        <p className="muted" role="status">
+          Einstellungen werden geladen …
+        </p>
+      ) : (
+        <BrandingForm key={ctx.selected || 'global'} ctx={ctx} source={source} />
+      )}
+    </>
+  );
+}
+function BrandingForm({ ctx, source }: { ctx: Context; source: Branding }) {
+  const [value, setValue] = useState<Branding>(() => structuredClone(source));
+  useEffect(() => {
+    setValue(structuredClone(source));
+  }, [ctx.selected, JSON.stringify(source)]);
+  const set = <K extends keyof Branding>(key: K, v: Branding[K]) =>
+    setValue((old) => ({ ...old, [key]: v }));
+  const canSave = ctx.ready && !ctx.busy && (!ctx.selected || editable(ctx.snapshot));
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!canSave) return;
+        void ctx.run(
+          () => api(eventPath('/branding', ctx.selected), 'PATCH', value),
+          'Branding gespeichert',
+        );
+      }}
+    >
+      <section className="panel">
+        <h2>Identität</h2>
+        <div className="form-grid">
+          <label>
+            Anwendungsname
+            <input
+              required
+              maxLength={60}
+              value={value.name}
+              onChange={(e) => set('name', e.target.value)}
             />
-            <Upload label="Favicon" value={value.faviconId} onChange={(v) => set('faviconId', v)} />
-          </div>
-        </section>
-        <section className="panel">
-          <h2>Hintergrundbild & Bildschirmrahmen</h2>
-          <div className="form-grid">
-            <label>
-              Bildtransparenz: {value.backgroundTransparency} %
-              <input
-                aria-label="Bildtransparenz"
-                type="range"
-                min="0"
-                max="100"
-                step="1"
-                value={value.backgroundTransparency}
-                onChange={(e) => set('backgroundTransparency', Number(e.target.value))}
-              />
-              <small>0 % = deckend, 100 % = unsichtbar</small>
-            </label>
-            <label>
-              Bildausrichtung
-              <select
-                value={value.backgroundFit}
-                onChange={(e) => set('backgroundFit', e.target.value as Branding['backgroundFit'])}
-              >
-                <option value="cover">Ausfüllen (ggf. zuschneiden)</option>
-                <option value="contain">Einpassen (unbeschnitten)</option>
-                <option value="fill">Strecken</option>
-              </select>
-            </label>
-            <label>
-              Bildebene
-              <select
-                value={value.backgroundLayer}
-                onChange={(e) => set('backgroundLayer', e.target.value as Branding['backgroundLayer'])}
-              >
-                <option value="background">Hintergrund</option>
-                <option value="frame">Vordergrund-Rahmen</option>
-              </select>
-            </label>
-            {value.backgroundLayer === 'frame' && (
-              <label>
-                Innenabstand des Rahmens: {value.frameInset} %
-                <input
-                  aria-label="Innenabstand des Rahmens"
-                  type="range"
-                  min="0"
-                  max="20"
-                  value={value.frameInset}
-                  onChange={(e) => set('frameInset', Number(e.target.value))}
-                />
-              </label>
-            )}
-          </div>
-          <p className="muted">
-            Für einen Rahmen ein PNG oder WebP mit transparentem Innenbereich verwenden, Bildebene
-            „Vordergrund-Rahmen“ wählen und die Bildtransparenz auf 0 % setzen. Der Innenabstand schützt
-            den Inhalt vor den Rändern.
-          </p>
-        </section>
-        <section className="panel">
-          <h2>Farben & Effekte</h2>
-          <div className="colors-grid">
-            {(['primary', 'secondary', 'accent', 'background', 'text'] as const).map((key, i) => (
-              <label key={key}>
-                {['Primär', 'Sekundär', 'Akzent', 'Hintergrund', 'Text'][i]}
-                <input type="color" value={value[key]} onChange={(e) => set(key, e.target.value)} />
-                <small>{value[key]}</small>
-              </label>
-            ))}
-          </div>
-          <div className="form-grid">
-            <label>
-              Neon-Intensität: {value.glow}%
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={value.glow}
-                onChange={(e) => set('glow', Number(e.target.value))}
-              />
-            </label>
-            <label>
-              Glasfüllung: {value.opacity}%
-              <input
-                type="range"
-                min="10"
-                max="100"
-                value={value.opacity}
-                onChange={(e) => set('opacity', Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <div className="checks">
-            {(['showClock', 'showName', 'showLogo', 'reflections'] as const).map((k, i) => (
-              <label className="check-label" key={k}>
-                <input type="checkbox" checked={value[k]} onChange={(e) => set(k, e.target.checked)} />
-                {['Uhrzeit anzeigen', 'Anwendungsname anzeigen', 'Logo anzeigen', 'Glasreflexionen'][i]}
-              </label>
-            ))}
-          </div>
-        </section>
-        <section className="panel preview-panel">
-          <h2>Live-Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
-          <div
-            className="branding-preview"
-            style={
-              {
-                background: value.background,
-                color: value.text,
-                fontFamily:
-                  value.font === 'mono'
-                    ? 'ui-monospace, monospace'
-                    : value.font === 'rounded'
-                      ? 'ui-rounded, system-ui, sans-serif'
-                      : 'system-ui, sans-serif',
-                '--fg': value.text,
-                '--bg': value.background,
-                '--primary': value.primary,
-                '--secondary': value.secondary,
-                '--accent': value.accent,
-              } as React.CSSProperties
-            }
-          >
-            <DisplayArtwork branding={value} />
-            <div className="display-safe-area" style={{ inset: artworkInset(value) }}>
-              <div className="branding-preview-content">
-                <Brand branding={value} />
-                <div className="admin-chart-preview">
-                  <TeamChart snapshot={{ ...ctx.preview, branding: value }} />
-                </div>
-                {value.footer && <small>{value.footer}</small>}
-              </div>
-            </div>
-          </div>
-        </section>
-        <div className="actions">
-          <button className="button primary" disabled={!canSave}>
-            Branding speichern
-          </button>
-          <button
-            type="button"
-            className="button secondary"
-            onClick={() => setValue({ ...defaultBranding })}
-          >
-            Design zurücksetzen
-          </button>
-          {ctx.selected && (
-            <button
-              type="button"
-              className="button secondary"
-              disabled={!canSave}
-              onClick={() =>
-                void ctx.run(
-                  () => api(eventPath('/branding/override', ctx.selected), 'DELETE'),
-                  'Globales Branding übernommen',
-                )
-              }
+          </label>
+          <label>
+            Untertitel
+            <input
+              maxLength={100}
+              value={value.subtitle}
+              onChange={(e) => set('subtitle', e.target.value)}
+            />
+          </label>
+          <label>
+            Footer-Text
+            <input
+              value={value.footer}
+              maxLength={140}
+              onChange={(e) => set('footer', e.target.value)}
+            />
+          </label>
+          <label>
+            Schrift
+            <select value={value.font} onChange={(e) => set('font', e.target.value as Branding['font'])}>
+              <option value="system">System (Sans)</option>
+              <option value="rounded">Rounded</option>
+              <option value="mono">Monospace</option>
+            </select>
+          </label>
+        </div>
+        <div className="form-grid">
+          <Upload label="Logo" value={value.logoId} onChange={(v) => set('logoId', v)} />
+          <Upload
+            label="Hintergrundbild"
+            value={value.backgroundId}
+            onChange={(v) => set('backgroundId', v)}
+          />
+          <Upload label="Favicon" value={value.faviconId} onChange={(v) => set('faviconId', v)} />
+        </div>
+      </section>
+      <section className="panel">
+        <h2>Hintergrundbild & Bildschirmrahmen</h2>
+        <div className="form-grid">
+          <label>
+            Bildtransparenz: {value.backgroundTransparency} %
+            <input
+              aria-label="Bildtransparenz"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={value.backgroundTransparency}
+              onChange={(e) => set('backgroundTransparency', Number(e.target.value))}
+            />
+            <small>0 % = deckend, 100 % = unsichtbar</small>
+          </label>
+          <label>
+            Bildausrichtung
+            <select
+              value={value.backgroundFit}
+              onChange={(e) => set('backgroundFit', e.target.value as Branding['backgroundFit'])}
             >
-              Globalen Standard übernehmen
-            </button>
+              <option value="cover">Ausfüllen (ggf. zuschneiden)</option>
+              <option value="contain">Einpassen (unbeschnitten)</option>
+              <option value="fill">Strecken</option>
+            </select>
+          </label>
+          <label>
+            Bildebene
+            <select
+              value={value.backgroundLayer}
+              onChange={(e) => set('backgroundLayer', e.target.value as Branding['backgroundLayer'])}
+            >
+              <option value="background">Hintergrund</option>
+              <option value="frame">Vordergrund-Rahmen</option>
+            </select>
+          </label>
+          {value.backgroundLayer === 'frame' && (
+            <label>
+              Innenabstand des Rahmens: {value.frameInset} %
+              <input
+                aria-label="Innenabstand des Rahmens"
+                type="range"
+                min="0"
+                max="20"
+                value={value.frameInset}
+                onChange={(e) => set('frameInset', Number(e.target.value))}
+              />
+            </label>
           )}
         </div>
-      </form>
-    </>
+        <p className="muted">
+          Für einen Rahmen ein PNG oder WebP mit transparentem Innenbereich verwenden, Bildebene
+          „Vordergrund-Rahmen“ wählen und die Bildtransparenz auf 0 % setzen. Der Innenabstand schützt
+          den Inhalt vor den Rändern.
+        </p>
+      </section>
+      <section className="panel">
+        <h2>Farben & Effekte</h2>
+        <div className="colors-grid">
+          {(['primary', 'secondary', 'accent', 'background', 'text'] as const).map((key, i) => (
+            <label key={key}>
+              {['Primär', 'Sekundär', 'Akzent', 'Hintergrund', 'Text'][i]}
+              <input type="color" value={value[key]} onChange={(e) => set(key, e.target.value)} />
+              <small>{value[key]}</small>
+            </label>
+          ))}
+        </div>
+        <div className="form-grid">
+          <label>
+            Neon-Intensität: {value.glow}%
+            <input
+              type="range"
+              min="0"
+              max="100"
+              value={value.glow}
+              onChange={(e) => set('glow', Number(e.target.value))}
+            />
+          </label>
+          <label>
+            Glasfüllung: {value.opacity}%
+            <input
+              type="range"
+              min="10"
+              max="100"
+              value={value.opacity}
+              onChange={(e) => set('opacity', Number(e.target.value))}
+            />
+          </label>
+        </div>
+        <div className="checks">
+          {(['showClock', 'showName', 'showLogo', 'reflections'] as const).map((k, i) => (
+            <label className="check-label" key={k}>
+              <input type="checkbox" checked={value[k]} onChange={(e) => set(k, e.target.checked)} />
+              {['Uhrzeit anzeigen', 'Anwendungsname anzeigen', 'Logo anzeigen', 'Glasreflexionen'][i]}
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="panel preview-panel">
+        <h2>Live-Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
+        <div
+          className="branding-preview"
+          style={
+            {
+              background: value.background,
+              color: value.text,
+              fontFamily:
+                value.font === 'mono'
+                  ? 'ui-monospace, monospace'
+                  : value.font === 'rounded'
+                    ? 'ui-rounded, system-ui, sans-serif'
+                    : 'system-ui, sans-serif',
+              '--fg': value.text,
+              '--bg': value.background,
+              '--primary': value.primary,
+              '--secondary': value.secondary,
+              '--accent': value.accent,
+            } as React.CSSProperties
+          }
+        >
+          <DisplayArtwork branding={value} />
+          <div className="display-safe-area" style={{ inset: artworkInset(value) }}>
+            <div className="branding-preview-content">
+              <Brand branding={value} />
+              <div className="admin-chart-preview">
+                <TeamChart snapshot={{ ...ctx.preview, branding: value }} />
+              </div>
+              {value.footer && <small>{value.footer}</small>}
+            </div>
+          </div>
+        </div>
+      </section>
+      <div className="actions">
+        <button className="button primary" disabled={!canSave}>
+          Branding speichern
+        </button>
+        <ResetSettingsButton
+          ctx={ctx}
+          kind="branding"
+          disabled={!canSave}
+          onReset={(next) => setValue(next as Branding)}
+        />
+      </div>
+    </form>
   );
 }
 function HistoryAdmin({ ctx }: { ctx: Context }) {
@@ -1377,34 +1481,51 @@ export function Admin() {
   const auth = useApp((s) => s.auth),
     active = useApp((s) => s.snapshot),
     location = useLocation();
+  const section = location.pathname.split('/')[2] ?? '';
+  const settingsSection = section === 'branding' || section === 'dashboard' ? section : null;
   const [events, setEvents] = useState<EventRecord[]>([]),
-    [selected, setSelected] = useState(''),
+    [managementSelected, setManagementSelected] = useState(''),
+    [settingsSelected, setSettingsSelected] = useState<
+      Partial<Record<'branding' | 'dashboard', string>>
+    >({}),
     [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [global, setGlobal] = useState<Global | null>(null),
     [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false);
+  // Undefined means "follow the active event". An explicit empty string is
+  // the global standard, remembered independently per settings page until reload.
+  const selected = settingsSection
+    ? (settingsSelected[settingsSection] ?? active?.event?.id ?? '')
+    : managementSelected;
+  const setSelected = (id: string) => {
+    if (settingsSection) {
+      setSettingsSelected((old) => ({ ...old, [settingsSection]: id }));
+      setNotice('');
+      setError('');
+    } else setManagementSelected(id);
+  };
+  const selectionRef = useRef(selected);
+  selectionRef.current = selected;
+  const reloadSequence = useRef(0);
   const reload = async () => {
-    const [list, settings] = await Promise.all([
+    const n = ++reloadSequence.current;
+    const target = selectionRef.current;
+    const [list, settings, eventSnapshot] = await Promise.all([
       api<EventRecord[]>('/events'),
       api<Global>('/settings/global'),
+      target ? api<Snapshot>(eventPath('/snapshot', target)) : Promise.resolve(null),
     ]);
+    if (n !== reloadSequence.current || target !== selectionRef.current) return;
     setEvents(list);
     setGlobal(settings);
-    if (selected) setSnapshot(await api<Snapshot>(eventPath('/snapshot', selected)));
-    else setSnapshot(null);
+    setSnapshot(eventSnapshot);
   };
   useEffect(() => {
     if (auth?.role === 'admin') void reload().catch((e) => setError(message(e)));
   }, [auth?.role, selected, active?.revision]);
   useEffect(() => {
-    if (
-      !selected &&
-      location.pathname !== '/admin/dashboard' &&
-      location.pathname !== '/admin/branding' &&
-      active?.event
-    )
-      setSelected(active.event.id);
+    if (!settingsSection && !managementSelected && active?.event) setManagementSelected(active.event.id);
   }, [location.pathname, active?.event?.id]);
   if (!auth) return <main className="center-screen">Anmeldung wird geprüft …</main>;
   if (auth.role !== 'admin') return <Navigate to="/admin/login" replace />;
@@ -1426,22 +1547,29 @@ export function Admin() {
       setBusy(false);
     }
   };
-  const ctx = {
+  const selectedSnapshot =
+    selected && active?.event?.id === selected
+      ? active
+      : snapshot?.event?.id === selected
+        ? snapshot
+        : null;
+  const ctx: Context = {
     events,
+    activeEvent: active?.event ?? null,
+    ready: active !== null && global !== null,
+    busy,
     selected,
     setSelected,
-    snapshot: snapshot?.event?.id === selected ? snapshot : null,
-    preview:
-      selected && snapshot?.event?.id === selected && snapshot.teams.some((t) => t.active)
-        ? snapshot
-        : !selected && active?.event && active.teams.some((t) => t.active)
-          ? active
-          : demoPreview,
+    snapshot: selectedSnapshot,
+    preview: selectedSnapshot?.teams.some((t) => t.active)
+      ? selectedSnapshot
+      : !selected && active?.event && active.teams.some((t) => t.active)
+        ? active
+        : demoPreview,
     global,
     reload,
     run,
   };
-  const section = location.pathname.split('/')[2] ?? '';
   return (
     <div className="admin-shell">
       <aside className="sidebar">
@@ -1496,9 +1624,9 @@ export function Admin() {
           ) : section === 'events' ? (
             <EventsAdmin ctx={ctx} />
           ) : section === 'dashboard' ? (
-            <DashboardAdmin ctx={ctx} />
+            <DashboardAdmin key={selected || 'global'} ctx={ctx} />
           ) : section === 'branding' ? (
-            <BrandingAdmin ctx={ctx} />
+            <BrandingAdmin key={selected || 'global'} ctx={ctx} />
           ) : section === 'history' ? (
             <HistoryAdmin ctx={ctx} />
           ) : section === 'security' ? (

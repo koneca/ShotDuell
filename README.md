@@ -2,7 +2,7 @@
 
 **Live-Dashboard, Team-Erfassung und Eventverwaltung im lokalen Netzwerk.**
 
-`v1.0.1` · React & TypeScript · Node.js · SQLite · Docker Compose · MIT
+`v1.0.2` · React & TypeScript · Node.js · SQLite · Docker Compose · MIT
 
 ShotDuell ist eine deutschsprachige, self-hosted Webanwendung zur neutralen Erfassung von Shots und alkoholfreien Getränken pro Team bei Veranstaltungen. Im Neon-Design visualisieren dynamisch skalierende Shotgläser den aktuellen Stand. Die Bar erfasst neue Buchungen, das Dashboard aktualisiert sich automatisch und das Admin-Panel verwaltet Teams, Events, Statistiken und Branding.
 
@@ -23,9 +23,16 @@ Alle Daten und Medien bleiben auf deinem eigenen Server. Für den laufenden Betr
 | **Custom Branding** | Name und Logo unabhängig ein-/ausblenden, individuelle Ansichtstitel, Farben, Hintergrundbild, Transparenz, optionaler Vordergrund-Rahmen und Vorschau |
 | **Betrieb** | Passwortgeschütztes Admin-Panel, separate Bar-PIN, SQLite, CSV/JSON-Export, ZIP-Backup und Wiederherstellung |
 
+## Neu in v1.0.2
+
+- In **Branding** und **Dashboard** ist nach dem Öffnen oder Neuladen automatisch das aktuell aktive Event ausgewählt. Ohne laufendes Event erscheint der globale Standard.
+- Der Bearbeitungsbereich zeigt ausdrücklich das ausgewählte Event und ob die Einstellungen das Live-Dashboard betreffen. Der globale Standard kann weiterhin manuell ausgewählt werden.
+- **Standard übernehmen**: Eigene Event-Einstellungen des jeweiligen Bereichs entfernen und den globalen Standard erben.
+- **Werkseinstellungen**: Nur den ausgewählten globalen Bereich auf die Originalwerte von ShotDuell zurücksetzen. Beide Aktionen speichern erst nach Sicherheitsabfrage; Events, Teams, Buchungen, Medien und Zugangsdaten bleiben erhalten.
+
 ## Screenshots – Neon Night
 
-Die folgenden Aufnahmen zeigen die tatsächlich laufende Version 1.0.1 in einer isolierten Demo-Installation. Das fiktive Event „Neon Night · Demo“ enthält sechs Teams und synthetische, alkoholfreie Testbuchungen. Die Zahlen sind reine Beispieldaten, keine realen Trinkmengen.
+Die folgenden Aufnahmen zeigen die tatsächlich laufende Version 1.0.2 in einer isolierten Demo-Installation. Das fiktive Event „Neon Night · Demo“ enthält sechs Teams und synthetische, alkoholfreie Testbuchungen. Die Zahlen sind reine Beispieldaten, keine realen Trinkmengen.
 
 ### 1. Live-Dashboard · `/dashboard`
 
@@ -53,11 +60,19 @@ Teams lassen sich mit individuellem Namen, Kurzname, Farbe, Emoji und Logo gesta
 
 Layout, sichtbare Teamzahl, Sortierung, Rotationsansichten, Anzeigedauer, individuelle Ansichtstitel und Linienstärke sind ohne Quellcodeänderung einstellbar. Einstellungen können als globaler Standard oder pro Event gespeichert werden.
 
-![Admin-Panel mit Einstellungen für Top-X, Ansichtstitel und Linienstärke](docs/screenshots/05-admin-dashboard.png)
+![Admin-Panel mit aktivem Event, Live-Dashboard-Hinweis und Top-X-Einstellungen](docs/screenshots/05-admin-dashboard.png)
+
+### 6. Branding und Rücksetzfunktionen · `/admin/branding`
+
+Der globale Standard bleibt ausdrücklich wählbar. Am Ende des Formulars stehen die Werkseinstellungen (global) bzw. „Standard übernehmen“ (Event) mit Bestätigungsdialog zur Verfügung.
+
+![Branding-Einstellungen mit dem Button Werkseinstellungen](docs/screenshots/06-admin-branding-reset.png)
 
 ## Schnellstart mit Docker Compose
 
 **Voraussetzungen:** Docker Engine oder Docker Desktop mit dem Compose-Plugin (`docker compose`), unter Windows beispielsweise mit WSL2-Integration.
+
+### Variante A – lokal aus dem Quellcode bauen
 
 Im Projektverzeichnis:
 
@@ -73,6 +88,18 @@ docker compose logs shotduell
 5. [Bar](http://localhost:8080/bar) am Eingabegerät und [Dashboard](http://localhost:8080/dashboard) am Bildschirm öffnen.
 
 Für weitere Geräte im lokalen Netzwerk die LAN-IP des Servers verwenden, z. B. `http://192.168.1.50:8080/dashboard` (Beispieladresse). Auf dem Großbildschirm bei Bedarf den Vollbildmodus des Browsers aktivieren.
+
+### Variante B – aus der GitHub Container Registry installieren
+
+Sobald Version 1.0.2 als öffentliches Image veröffentlicht wurde, genügt die Datei `docker-compose.ghcr.yml` aus dem Repository. Ein eigener Build ist nicht erforderlich.
+
+```bash
+docker compose -f docker-compose.ghcr.yml pull
+docker compose -f docker-compose.ghcr.yml up -d
+docker compose -f docker-compose.ghcr.yml logs shotduell
+```
+
+Die Datei verwendet standardmäßig `ghcr.io/koneca/shotduell:1.0.2`. Falls das Repository in einem anderen Namespace liegt, `SHOTDUELL_IMAGE` in einer optionalen `.env` setzen. Mit dem enthaltenen GitHub-Actions-Workflow können neue stabile Versionen als AMD64-/ARM64-Images veröffentlicht werden. Siehe [GHCR-Veröffentlichung und Installation](docs/PUBLISH-GHCR.md).
 
 ### Port und persistente Daten
 
@@ -117,7 +144,7 @@ Datenbank und Bilder befinden sich persistent im Compose-Volume `shotduell_data`
 | Datenspeicherung | SQLite, better-sqlite3, Drizzle ORM |
 | Live-Updates | Socket.IO |
 | Authentifizierung | Argon2id, serverseitige Sitzungen, CSRF-Schutz |
-| Deployment | Docker Compose, persistentes Datenvolume |
+| Deployment | Docker Compose, persistentes Datenvolume, GitHub Container Registry |
 | Qualitätssicherung | Vitest, Playwright, Prettier, GitHub Actions |
 
 ## Entwicklung ohne Docker
@@ -177,16 +204,17 @@ shotduell/
 ├── tests/                      # Unit-, Integrations- und E2E-Tests
 ├── docs/
 │   └── screenshots/           # Produkt-Screenshots mit Demodaten
-├── .github/workflows/          # GitHub Actions CI
+├── .github/workflows/          # CI und GHCR-Veröffentlichung
 ├── Dockerfile
-├── docker-compose.yml
+├── docker-compose.yml          # Lokaler Build
+├── docker-compose.ghcr.yml     # Fertiges Registry-Image
 ├── package-lock.json
 └── .env.example
 ```
 
 ## Aktualisierung und Dokumentation
 
-Für ein Update von Version 1.0.0 auf Version 1.0.1 den vorhandenen Datenbestand sichern und die [Update-Anleitung](docs/UPDATE-v1.0.1.md) befolgen. Die Version 1.0.1 benötigt keine Änderung an den SQLite-Tabellen; gespeicherte Einstellungen werden um Standardwerte ergänzt.
+Für ein Update auf Version 1.0.2 den vorhandenen Datenbestand sichern und die [Update-Anleitung](docs/UPDATE-v1.0.2.md) befolgen. Es ist keine Datenbankmigration nötig. Die ältere Anleitung für [Version 1.0.1](docs/UPDATE-v1.0.1.md) bleibt verfügbar.
 
 Nach einem Code-Update wird die bestehende Installation im gleichen Compose-Projekt neu gebaut:
 
@@ -196,6 +224,8 @@ docker compose up -d --build
 
 | Dokument | Inhalt |
 | --- | --- |
+| [Update auf v1.0.2](docs/UPDATE-v1.0.2.md) | Bestehende Installation und Daten erhalten |
+| [GHCR-Veröffentlichung](docs/PUBLISH-GHCR.md) | Docker-Registry, Release-Workflow, fertige Images |
 | [Installation und Netzwerk](docs/INSTALLATION.md) | Docker, LAN, HTTPS und Betrieb |
 | [Konfiguration und Bedienung](docs/CONFIGURATION.md) | Teams, Events, Dashboard, Branding |
 | [Architektur und Datenmodell](docs/ARCHITECTURE.md) | Komponenten und Persistenz |

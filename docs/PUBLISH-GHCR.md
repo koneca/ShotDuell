@@ -6,13 +6,13 @@ Nach erfolgreicher Veröffentlichung über GitHub Container Registry (GHCR) ist 
 
 ## 1. Dateien ins Git-Repository übernehmen
 
-Das Paket enthält drei neue Dateien:
+Im vollständigen Repository ab v1.0.2 sind die folgenden Dateien bereits enthalten:
 
 - `.github/workflows/publish-docker.yml`: Release-Workflow für GitHub Actions
 - `docker-compose.ghcr.yml`: Installation mit dem fertigen Docker-Image ohne Quellcode und ohne lokalen Build
 - `docs/PUBLISH-GHCR.md`: diese Anleitung
 
-Entpacke das ZIP in das bestehende Projektverzeichnis, sodass insbesondere der versteckte Ordner `.github/workflows` übernommen wird. Die Dateien ergänzen den vorhandenen CI-Workflow.
+Die Dateien ergänzen den vorhandenen CI-Workflow. Wenn du bereits eine eigene Installation oder ein eigenes Repository hast, übernimm das Release wie in [UPDATE-v1.0.2.md](UPDATE-v1.0.2.md) beschrieben. Überprüfe und committe die übernommenen Projektänderungen, ohne private Konfiguration oder Sicherungen einzuchecken. Im neuen ZIP-Repository sind die Änderungen bereits committed.
 
 Prüfe zunächst, dass das Git-Remote wirklich auf **dein** ShotDuell-Repository zeigt:
 
@@ -20,8 +20,6 @@ Prüfe zunächst, dass das Git-Remote wirklich auf **dein** ShotDuell-Repository
 cd ~/shotduell
 git status
 git remote -v
-git add .github/workflows/publish-docker.yml docker-compose.ghcr.yml docs/PUBLISH-GHCR.md
-git commit -m "ci: publish ShotDuell Docker images to GHCR"
 git push origin main
 ```
 
@@ -34,18 +32,18 @@ git push -u origin main
 
 Falls bereits eine abweichende Historie existiert, nicht mit `--force` überschreiben. Die Historien erst prüfen. Bei einem anderen Standardbranch den Branchnamen entsprechend anpassen.
 
-## 2. Erste Veröffentlichung (v1.0.1)
+## 2. Veröffentlichung (v1.0.2)
 
 1. Auf GitHub dein ShotDuell-Repository öffnen.
 2. Unter **Actions** den Workflow **Docker-Image veröffentlichen** auswählen.
 3. **Run workflow** anklicken, den Standardbranch (z. B. main) auswählen und starten.
 4. Warten, bis beide Jobs erfolgreich abgeschlossen sind.
 
-Manuell wird die stabile Version aus `package.json` des Standardbranches veröffentlicht. Damit ist kein neuer Git-Tag oder Verschieben des bereits vorhandenen Tags v1.0.1 notwendig.
+Manuell wird die stabile Version aus `package.json` des Standardbranches veröffentlicht. Damit ist kein neuer Git-Tag oder Verschieben eines bereits vorhandenen Tags notwendig. Alternativ löst das erstmalige Pushen des im ZIP enthaltenen Release-Tags mit `git push origin v1.0.2` die Veröffentlichung aus. Bei einem manuell in ein bestehendes Repository übernommenen Release muss dessen Tag auf den richtigen Commit zeigen. Verwende nur einen der beiden Wege für dasselbe Release.
 
 Die Image-Adresse wird automatisch aus dem tatsächlichen GitHub-Repository ermittelt und kleingeschrieben. Für `koneca/ShotDuell` entstehen beispielsweise die Tags:
 
-- `ghcr.io/koneca/shotduell:1.0.1`
+- `ghcr.io/koneca/shotduell:1.0.2`
 - `ghcr.io/koneca/shotduell:latest`
 
 Der Workflow prüft zunächst die Versionsnummern, Unit-/Integrationstests, den Produktionsbuild und einen Docker-Healthcheck. Anschließend baut er das Image für `linux/amd64` und `linux/arm64` (inklusive ARM-Build via QEMU). Eine Software Bill of Materials und Herkunftsmetadaten werden beigefügt. Der Docker-Healthcheck in CI läuft auf dem x86-64-Runner; ein ARM-Gerät muss separat abgenommen werden.
@@ -64,8 +62,8 @@ Das Image ist nach dem ersten Push normalerweise zunächst privat. Sichtbarkeit 
 Nach dem Sichtbarkeitswechsel können Nutzer das Image ohne GitHub-Anmeldung laden:
 
 ```bash
-docker pull ghcr.io/koneca/shotduell:1.0.1
-docker buildx imagetools inspect ghcr.io/koneca/shotduell:1.0.1
+docker pull ghcr.io/koneca/shotduell:1.0.2
+docker buildx imagetools inspect ghcr.io/koneca/shotduell:1.0.2
 ```
 
 Bei anderer GitHub-Adresse den Namespace entsprechend anpassen. Falls beim Workflow Fehlermeldungen wie `permission_denied: write_package` erscheinen, die Actions-Richtlinien und den Repository-Zugriff unter **Package settings → Manage Actions access** der vorhandenen Package-Instanz kontrollieren. Keine unnötigen persönlichen Tokens erstellen.
@@ -82,10 +80,10 @@ docker compose -f docker-compose.ghcr.yml logs shotduell
 
 Danach [http://localhost:8080/admin](http://localhost:8080/admin) öffnen und die Erstinstallation mit dem Setup-Code aus den Logs durchführen.
 
-Die Datei pinnt die Version `1.0.1` für reproduzierbare Installationen. Wird das Image in einem anderen Repository veröffentlicht, muss die Standardadresse im Compose-Beispiel angepasst oder `SHOTDUELL_IMAGE` gesetzt werden. Beispiel in einer optionalen `.env`:
+Die Datei pinnt die Version `1.0.2` für reproduzierbare Installationen. Wird das Image in einem anderen Repository veröffentlicht, muss die Standardadresse im Compose-Beispiel angepasst oder `SHOTDUELL_IMAGE` gesetzt werden. Beispiel in einer optionalen `.env`:
 
 ```dotenv
-SHOTDUELL_IMAGE=ghcr.io/koneca/shotduell:1.0.1
+SHOTDUELL_IMAGE=ghcr.io/koneca/shotduell:1.0.2
 HOST_PORT=8080
 ```
 
@@ -101,12 +99,12 @@ Die bisherige Installation per lokalem Build bleibt alternativ nutzbar.
 
 ## 5. Künftige Releases
 
-Bei einer neuen stabilen Version die Nummer in allen Workspace-Paketen sowie im Lockfile aktualisieren, Änderungen committen und auf GitHub pushen. Beispiel für Version 1.0.2:
+Bei einer neuen stabilen Version die Nummer in allen Workspace-Paketen sowie im Lockfile aktualisieren, Änderungen committen und auf GitHub pushen. Beispiel für Version 1.0.3:
 
 ```bash
 git push origin main
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.0.3
+git push origin v1.0.3
 ```
 
 Der Tag muss zur Version in `package.json` passen. Der neue Workflow liegt auf dem getaggten Commit. Er veröffentlicht automatisch die exakte Version und aktualisiert `latest`. Bereits veröffentlichte Versions-Tags nicht verschieben oder nachträglich überschreiben. Neue Releases in der gewünschten Reihenfolge publizieren.

@@ -355,6 +355,72 @@ describe.sequential('API / Datenbank', () => {
     ).toBe(409);
     expect((await request('/snapshot?eventId=' + eventId)).body.teams[0].count).toBe(1);
   });
+  it('setzt Event-Overrides und globale Einstellungen getrennt zurück, ohne Daten oder Medien zu löschen', async () => {
+    const { db, getConfig } = await import('../apps/backend/src/database/db.ts');
+    const historic = (await request('/snapshot?eventId=' + eventId)).body;
+    const logoId = historic.teams[0].logoId;
+    expect(logoId).toBeTruthy();
+    const adminHash = getConfig('adminHash'),
+      barHash = getConfig('barHash');
+    const globalBrand = { ...defaultBranding, name: 'Globaler Test', logoId };
+    const globalDash = { ...defaultDashboard, teamTitle: 'Globaler Titel', teamLimit: 9 };
+    expect((await request('/branding', 'PATCH', globalBrand, 'admin')).status).toBe(200);
+    expect((await request('/settings', 'PATCH', globalDash, 'admin')).status).toBe(200);
+    const created = await request('/events', 'POST', { name: 'Reset-Testevent' }, 'admin');
+    const eid = created.body.id;
+    const customBrand = { ...defaultBranding, name: 'Eigenes Event' };
+    const customDash = { ...defaultDashboard, teamTitle: 'Eigener Titel' };
+    expect((await request('/branding?eventId=' + eid, 'PATCH', customBrand, 'admin')).status).toBe(200);
+    expect((await request('/settings?eventId=' + eid, 'PATCH', customDash, 'admin')).status).toBe(200);
+    const t = await request(
+      '/teams',
+      'POST',
+      { eventId: eid, name: 'Reset-Team', color: '#ffffff', logoId },
+      'admin',
+    );
+    expect(t.status).toBe(201);
+    expect((await request('/events/' + eid + '/start', 'POST', {}, 'admin')).status).toBe(200);
+    expect(
+      (await request('/teams/' + t.body.id + '/shots', 'POST', { requestId: randomUUID() }, 'bar'))
+        .status,
+    ).toBe(201);
+    // Global factory reset must not alter an overridden active or archived event.
+    expect((await request('/branding', 'PATCH', defaultBranding, 'admin')).status).toBe(200);
+    expect((await request('/settings', 'PATCH', defaultDashboard, 'admin')).status).toBe(200);
+    let active = (await request('/snapshot')).body;
+    expect(active.branding).toEqual(customBrand);
+    expect(active.dashboard).toEqual(customDash);
+    const resetBrand = '/branding/override?eventId=' + eid;
+    const resetDash = '/settings/override?eventId=' + eid;
+    expect((await request(resetBrand, 'DELETE', {}, 'bar')).status).toBe(403);
+    expect((await request('/branding/override?eventId=' + eventId, 'DELETE', {}, 'admin')).status).toBe(
+      409,
+    );
+    expect((await request(resetBrand, 'DELETE', {}, 'admin')).body).toEqual({
+      ok: true,
+      value: defaultBranding,
+    });
+    expect((await request(resetDash, 'DELETE', {}, 'admin')).body).toEqual({
+      ok: true,
+      value: defaultDashboard,
+    });
+    expect(db.prepare('SELECT branding,dashboard FROM events WHERE id=?').get(eid)).toEqual({
+      branding: null,
+      dashboard: null,
+    });
+    expect((await request('/branding', 'PATCH', globalBrand, 'admin')).status).toBe(200);
+    expect((await request('/settings', 'PATCH', globalDash, 'admin')).status).toBe(200);
+    active = (await request('/snapshot')).body;
+    expect(active.branding).toEqual(globalBrand);
+    expect(active.dashboard).toEqual(globalDash);
+    expect(active.teams[0]).toMatchObject({ count: 1, logoId });
+    expect(active.shots).toHaveLength(1);
+    expect((await request('/snapshot?eventId=' + eventId)).body.branding).toEqual(historic.branding);
+    expect((await request('/snapshot?eventId=' + eventId)).body.dashboard).toEqual(historic.dashboard);
+    expect((await fetch(base + '/api/v1/media/' + logoId)).status).toBe(200);
+    expect(getConfig('adminHash')).toBe(adminHash);
+    expect(getConfig('barHash')).toBe(barHash);
+  });
   it('erstellt konsistentes ZIP und stellt es wieder her', async () => {
     const resp = await fetch(base + '/api/v1/backup/download', {
       method: 'POST',

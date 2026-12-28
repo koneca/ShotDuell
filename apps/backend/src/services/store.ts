@@ -311,7 +311,12 @@ export function saveSettings(
 export function resetSettings(kind: 'branding' | 'dashboard', eventId: string) {
   const e = getEvent(eventId);
   assert(e && ['draft', 'active'].includes(e.status), 'Event nicht bearbeitbar', 409);
+  const value =
+    kind === 'branding'
+      ? brandingSchema.parse(getConfig('branding') ?? defaultBranding)
+      : dashboardSchema.parse(getConfig('dashboard') ?? defaultDashboard);
   db.prepare(`UPDATE events SET ${kind}=NULL WHERE id=?`).run(eventId);
+  return value;
 }
 export function audit(role: string, action: string, target: string) {
   db.prepare('INSERT INTO audit(timestamp,role,action,target) VALUES(?,?,?,?)').run(

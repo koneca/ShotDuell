@@ -33,9 +33,9 @@ Basis: /api/v1. JSON, außer Multipart-Uploads und Downloads. Fehler: HTTP-Statu
 | GET | /settings/public?eventId=… | Öffentlich, Branding und Dashboard |
 | GET | /settings/global | Admin |
 | PATCH | /settings?eventId=… | Admin, DashboardSettings (vollständiges Objekt) |
-| DELETE | /settings/override?eventId=… | Admin, globalen Standard erben |
+| DELETE | /settings/override?eventId=… | Admin, globalen Standard erben; Antwort enthält effektiven Standard |
 | PATCH | /branding?eventId=… | Admin, Branding (vollständig) |
-| DELETE | /branding/override?eventId=… | Admin |
+| DELETE | /branding/override?eventId=… | Admin, globalen Standard erben; Antwort enthält effektiven Standard |
 | POST | /media | Admin, multipart field file |
 | GET | /media/:id | Öffentlich, WebP |
 | GET | /export?eventId=…&format=csv/json | Admin, Download |
@@ -49,6 +49,10 @@ Basis: /api/v1. JSON, außer Multipart-Uploads und Downloads. Fehler: HTTP-Statu
 ### Snapshot
 
 Gemeinsame Typen und Schemas sind verbindlich in packages/shared/src/index.ts. Snapshot enthält event (oder null), teams (inkl. count/active), shots, branding, dashboard und revision. Öffentliche Einzelbuchungen enthalten keine Sitzungs-ID, Request-ID oder Notiz. Entwürfe sind für nicht angemeldete Geräte nicht sichtbar.
+
+### Rücksetzen der Einstellungen
+
+DELETE /settings/override oder /branding/override mit eventId entfernt ausschließlich den entsprechenden Override eines aktiven/Entwurf-Events. Seit v1.0.2 lautet die Antwort {"ok":true,"value":...}, wobei value die normalisierte globale Konfiguration des jeweiligen Bereichs ist. Beendete oder archivierte Events werden abgelehnt. Die globalen Werkseinstellungen werden über PATCH /settings bzw. PATCH /branding ohne eventId und dem entsprechenden defaultDashboard bzw. defaultBranding aus packages/shared geschrieben. Die bestehende Rollen- und CSRF-Prüfung gilt für beide Operationen. Die übrigen Daten bleiben unangetastet.
 
 ### Team in der Bar anlegen
 

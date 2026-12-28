@@ -19,7 +19,7 @@ Zum Korrigieren als Admin die Differenz eingeben (z. B. von 12 auf 10: -2) und e
 
 ## Dashboard
 
-Über Admin → Dashboard wahlweise den globalen Standard oder ein bestimmtes aktives/Entwurf-Event bearbeiten. Events ohne Override erben die globale Konfiguration. „Globalen Standard übernehmen“ löscht den Override.
+Über Admin → Dashboard wahlweise den globalen Standard oder ein bestimmtes aktives/Entwurf-Event bearbeiten. Beim Öffnen und Neuladen der Admin-Einstellungen ist automatisch das aktive Event ausgewählt. Die Auswahl des globalen Standards ist pro Einstellungsseite bis zum Neuladen bewusst möglich. Die Kennzeichnung „Bearbeitet“ zeigt Ziel und Live-Auswirkung. Events ohne Override erben die globale Konfiguration.
 
 - Standard: Shotgläser, Top-X = 6, manuelle Sortierung.
 - Begrenzung: X = 1 bis 100 oder Alle Teams. Bei Top-X wird die Auswahl nach Wert absteigend bestimmt, Gleichstand per ID. Die Anzeige selbst kann manuell, nach Namen oder nach Wert sortiert sein.
@@ -48,9 +48,20 @@ Hintergrundbild/Rahmen:
 
 Bilder: PNG, JPEG, WebP, GIF, AVIF bis 5 MiB. Serverseitig in WebP bis 1920 × 1920 umgewandelt; animierte Dateien werden als Standbild verarbeitet. SVG nicht als Upload zulässig. Keine externen Bild-URLs; Uploads befinden sich in /data/uploads. Nicht verwendete Bilder werden absichtlich nicht automatisch gelöscht, damit Referenzen historischer Events nicht verloren gehen.
 
+## Einstellungen zurücksetzen (v1.0.2)
+
+Beide Admin-Seiten bieten die passende Aktion am Ende des Formulars an:
+
+| Auswahl | Aktion | Wirkung |
+| --- | --- | --- |
+| Aktives oder Entwurf-Event | Standard übernehmen | Entfernt die individuelle Konfiguration des jeweiligen Bereichs. Das Event erbt anschließend den globalen Standard, auch bei späteren Änderungen. |
+| Globaler Standard | Werkseinstellungen | Speichert die ursprünglichen ShotDuell-Standardwerte des jeweiligen globalen Bereichs. Nur Events ohne eigene Konfiguration folgen diesen Änderungen. |
+
+Vor dem Speichern ist eine Sicherheitsabfrage erforderlich. Bei Abbruch bleibt die bisherige Konfiguration bestehen. Die Rücksetzaktion speichert sofort; ein weiterer Klick auf Speichern ist nicht notwendig. Nicht gespeicherte Entwürfe im jeweiligen Formular gehen bei Bestätigung verloren. Historische Veranstaltungen sind nicht bearbeitbar. Bildreferenzen des globalen Brandings können entfernt werden, die zugehörigen Bilddateien bleiben erhalten. Teams, Erfassungen, Events, Benutzerzugänge und Backups werden nicht gelöscht.
+
 ## Kompatibilität
 
-Gespeicherte Branding- und Dashboard-Einstellungen aus 1.0.0 werden beim Lesen um neue Standardwerte ergänzt. Das gilt auch für Event-Overrides und historische Events; Datenbanktabellen, Buchungen und bestehende Zugangsdaten bleiben unverändert.
+Die ab 1.0.1 eingeführten Standardwerte ergänzen ältere gespeicherte Branding- und Dashboard-Einstellungen beim Lesen. Das gilt auch für Event-Overrides und historische Events. v1.0.2 benötigt keine neuen Tabellen oder Einstellungsfelder; Buchungen und bestehende Zugangsdaten bleiben unverändert.
 
 ## Umgebungsvariablen
 
