@@ -19,6 +19,12 @@ export const brandingSchema = z.object({
   footer: z.string().max(140),
   showClock: z.boolean(),
   showLogo: z.boolean(),
+  // Defaults are also applied when reading existing v1.0.0 JSON configurations.
+  showName: z.boolean().default(true),
+  backgroundTransparency: z.number().int().min(0).max(100).default(80),
+  backgroundFit: z.enum(['cover', 'contain', 'fill']).default('cover'),
+  backgroundLayer: z.enum(['background', 'frame']).default('background'),
+  frameInset: z.number().int().min(0).max(20).default(5),
 });
 export const dashboardSchema = z.object({
   layout: z.enum(['glasses', 'vertical', 'horizontal', 'tiles']),
@@ -39,6 +45,9 @@ export const dashboardSchema = z.object({
   animation: z.boolean(),
   progress: z.boolean(),
   hideCursor: z.boolean(),
+  teamTitle: z.string().max(80).default('Teamübersicht'),
+  statisticsTitle: z.string().max(80).default('Zeitverlauf'),
+  lineWidth: z.number().min(1).max(12).default(3),
   sort: z.enum(['name', 'manual', 'count']),
   timezone: z
     .string()
@@ -78,6 +87,11 @@ export const defaultBranding: Branding = {
   footer: '',
   showClock: true,
   showLogo: true,
+  showName: true,
+  backgroundTransparency: 80,
+  backgroundFit: 'cover',
+  backgroundLayer: 'background',
+  frameInset: 5,
 };
 export const defaultDashboard: DashboardSettings = {
   layout: 'glasses',
@@ -90,6 +104,9 @@ export const defaultDashboard: DashboardSettings = {
   animation: true,
   progress: true,
   hideCursor: true,
+  teamTitle: 'Teamübersicht',
+  statisticsTitle: 'Zeitverlauf',
+  lineWidth: 3,
   sort: 'manual',
   timezone: 'Europe/Berlin',
 };
@@ -150,29 +167,59 @@ export function niceMax(max: number): number {
   const exp = 10 ** Math.floor(Math.log10(target));
   return ([1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10].find((n) => n * exp >= target) ?? 10) * exp;
 }
-// Exact event timestamps, batched into at most ~240 display buckets for long events.
-export function series(snapshot: Snapshot, from?: number, to?: number) {
+export type TimelinePeak = { teamId: string; time: number; value: number };
+/**
+ * Calculate each team's actual cumulative maximum from the original entries,
+ * not from an interpolated chart or a sampled bucket. The first occurrence
+ * wins a tie. Entries at the same timestamp are applied together.
+ * Zero-only curves have no recorded positive peak.
+ */
+export function timeline(snapshot: Snapshot, from?: number, to?: number) {
   const { event, shots, teams } = snapshot;
   const start = from ?? event?.startedAt ?? event?.createdAt ?? Date.now();
   const end = Math.max(start, to ?? event?.endedAt ?? Date.now());
-  const step = Math.max(1000, Math.ceil((end - start) / 240 / 1000) * 1000);
-  const totals: Record<string, number> = Object.fromEntries(teams.map((t) => [t.id, 0]));
+  const step = Math.max(1000, Math.ceil((end - start) / 240));
   const sorted = [...shots].sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id));
+  const emptyTotals = () => Object.fromEntries(teams.map((t) => [t.id, 0])) as Record<string, number>;
+  let totals = emptyTotals();
   let i = 0;
-  while (i < sorted.length && sorted[i].timestamp < start) {
-    const s = sorted[i++];
-    totals[s.teamId] = (totals[s.teamId] ?? 0) + s.delta;
-  }
-  const points: Record<string, number>[] = [];
-  const point = (time: number) => {
+  const peaks = new Map<string, TimelinePeak>();
+  const samples = new Map<number, number>();
+  const consume = (time: number) => {
+    const changed = new Set<string>();
     while (i < sorted.length && sorted[i].timestamp <= time) {
-      const s = sorted[i++];
-      totals[s.teamId] = (totals[s.teamId] ?? 0) + s.delta;
+      const shot = sorted[i++];
+      if (!(shot.teamId in totals)) continue;
+      totals[shot.teamId] += shot.delta;
+      changed.add(shot.teamId);
     }
-    points.push({ time, ...totals });
+    return changed;
   };
-  point(start);
-  for (let t = start + step; t < end; t += step) point(t);
-  if (end > start) point(end);
-  return points;
+  const consider = (teamId: string, time: number) => {
+    const value = totals[teamId];
+    if (value > 0 && value > (peaks.get(teamId)?.value ?? 0)) peaks.set(teamId, { teamId, time, value });
+  };
+  consume(start);
+  for (const team of teams) consider(team.id, start);
+  while (i < sorted.length && sorted[i].timestamp <= end) {
+    const time = sorted[i].timestamp;
+    for (const teamId of consume(time)) consider(teamId, time);
+    // Keep an actual timestamp per bucket, rather than inventing timestamps.
+    samples.set(Math.floor((time - start) / step), time);
+  }
+  // Always retain exact peaks even if they fall inside a downsampled bucket.
+  const times = [
+    ...new Set([start, end, ...samples.values(), ...Array.from(peaks.values(), (p) => p.time)]),
+  ].sort((a, b) => a - b);
+  totals = emptyTotals();
+  i = 0;
+  const points = times.map((time) => {
+    consume(time);
+    return { time, ...totals };
+  });
+  return { points, peaks: teams.flatMap((t) => (peaks.has(t.id) ? [peaks.get(t.id)!] : [])) };
+}
+
+export function series(snapshot: Snapshot, from?: number, to?: number) {
+  return timeline(snapshot, from, to).points;
 }

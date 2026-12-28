@@ -1,4 +1,4 @@
-# Test- und Abnahmebericht — Version 1.0.0
+# Test- und Abnahmebericht — Version 1.0.1
 
 Stand: 28.12.2026. Getestet mit Node.js 24.24.0, npm 11.21.3 und einem tatsächlich gestarteten Chromium-Headless-Browser unter Linux. Die Browsertests verwendeten einen temporär verfügbaren Chromium-Binary, da der normale Playwright-Browserdownload in der Erstellungsumgebung blockiert war. Er ist nicht Teil dieses Repositories.
 
@@ -10,10 +10,10 @@ Stand: 28.12.2026. Getestet mit Node.js 24.24.0, npm 11.21.3 und einem tatsächl
 | npm run format:check | Erfolgreich |
 | npm run typecheck | Frontend und Backend erfolgreich |
 | npm run build | Vite-Produktionsbundle erfolgreich |
-| npm test | 11 von 11 Unit- und HTTP-/SQLite-Integrationstests bestanden |
+| npm test | 15 von 15 Unit- und HTTP-/SQLite-Integrationstests bestanden |
 | npm run test:e2e | 1 umfassendes Browser-Szenario bestanden |
 | Direktstart Node/Express | HTTP-Server, SPA und API erreichbar |
-| Visuelle Prüfung | Dashboard 1280 × 720, mobile Bar 390 × 844, Admin-Desktop im Browser geprüft |
+| Visuelle Prüfung | Dashboard 1280 × 720 mit Rahmen, Peak-Bubbles, mobile Bar 390 × 844 und Admin-Desktop im Browser geprüft |
 
 ### Unit- und Integrationstests
 
@@ -28,10 +28,13 @@ Stand: 28.12.2026. Getestet mit Node.js 24.24.0, npm 11.21.3 und einem tatsächl
 - Origin-Prüfung, Bild-Upload, lokale WebP-Auslieferung.
 - Branding/Dashboard-Einstellungen, Archivierung, Erhalt der Historie.
 - ZIP-Backup und Restore, inklusive Medien und Invalidierung alter Sessions.
+- Rückwärtskompatibilität von globalen und Event-Einstellungen aus 1.0.0.
+- Team-Erstellung an der Bar mit Rollenprüfung, aktivem Event und Wiederholschutz.
+- Korrekturbuchungen und exakte Höchstwertzeitpunkte in verdichteten Zeitreihen; transparente Medien.
 
 ### End-to-End
 
-Der Test erstellt ein Event und drei Teams über das Admin-Panel, setzt Top-X auf zwei, verwendet unabhängig angemeldete Browser-Sitzungen für TV und Bar, prüft sichtbare Teamzahl, Buchung, Live-Update und Rückgängig-Funktion. Eine große synthetische Korrektur testet die SVG-Autoskalierung und dass das Glas innerhalb der Diagrammfläche bleibt. Er überprüft außerdem Live-Branding und den automatischen Wechsel zur Statistik.
+Der Test erstellt ein Event und drei Teams über das Admin-Panel, setzt Top-X auf zwei, verwendet unabhängig angemeldete Browser-Sitzungen für TV und Bar, prüft sichtbare Teamzahl, Buchung, Live-Update und Rückgängig-Funktion. Eine große synthetische Korrektur testet die SVG-Autoskalierung und dass das Glas innerhalb der Diagrammfläche bleibt. Er überprüft außerdem Live-Branding und den automatischen Wechsel zur Statistik. Version 1.0.1 prüft die Team-Erstellung in der Bar, Uhrzeit mit Sekunden, frei konfigurierbare Titel, ausgeblendeten Namen und Logo, hochgeladenen transparenten Bildrahmen samt Innenabstand, Linienstärke, alle vier Kurven trotz Top-2-Begrenzung, Peak-Bubbles und den manuellen Statistikfilter.
 
 ## Nicht in dieser Umgebung ausführbar
 

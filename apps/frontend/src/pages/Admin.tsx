@@ -29,10 +29,19 @@ import type {
   TeamInput,
   Shot,
 } from '@shotduell/shared';
-import { defaultBranding, defaultDashboard, mediaUrl } from '@shotduell/shared';
+import { defaultBranding, defaultDashboard } from '@shotduell/shared';
 import { api, download, eventPath, message, useApp, uuid } from '../services/api.ts';
-import { Alert, Brand, Empty, Status, TeamMark, Upload } from '../components/Common.tsx';
-import { TeamChart, Summary } from '../components/Charts.tsx';
+import {
+  Alert,
+  Brand,
+  Empty,
+  Status,
+  TeamMark,
+  Upload,
+  DisplayArtwork,
+  artworkInset,
+} from '../components/Common.tsx';
+import { TeamChart, StatsChart, Summary } from '../components/Charts.tsx';
 const nav = [
   { to: '/admin', name: 'Übersicht', icon: LayoutDashboard },
   { to: '/admin/teams', name: 'Teams', icon: Users },
@@ -589,6 +598,27 @@ function EventsAdmin({ ctx }: { ctx: Context }) {
     </>
   );
 }
+function timelinePreview(s: Snapshot): Snapshot {
+  if (s.event?.id !== 'preview') return s;
+  const start = Date.now() - 3 * 3600000;
+  const end = start + 3 * 3600000;
+  return {
+    ...s,
+    event: { ...s.event, startedAt: start, endedAt: end, status: 'ended' },
+    shots: s.teams.flatMap((team, j) =>
+      Array.from({ length: team.count }, (_, i) => ({
+        id: team.id + '-' + i,
+        teamId: team.id,
+        teamName: team.name,
+        timestamp: start + Math.round(((i + 1) / (team.count + 1)) * (end - start) * (1 - j * 0.07)),
+        delta: 1,
+        requestId: '',
+        reverseOf: null,
+        note: 'Beispieldaten',
+      })),
+    ),
+  };
+}
 function DashboardAdmin({ ctx }: { ctx: Context }) {
   const source = ctx.selected ? ctx.snapshot?.dashboard : ctx.global?.dashboard,
     [value, setValue] = useState<DashboardSettings>(defaultDashboard);
@@ -702,6 +732,45 @@ function DashboardAdmin({ ctx }: { ctx: Context }) {
           </div>
         </section>
         <section className="panel">
+          <h2>Ansichtstitel & Zeitverlauf</h2>
+          <div className="form-grid">
+            <label>
+              Titel Teamübersicht
+              <input
+                value={value.teamTitle}
+                maxLength={80}
+                onChange={(e) => set('teamTitle', e.target.value)}
+                placeholder="Leer = ausgeblendet"
+              />
+            </label>
+            <label>
+              Titel Zeitverlauf
+              <input
+                value={value.statisticsTitle}
+                maxLength={80}
+                onChange={(e) => set('statisticsTitle', e.target.value)}
+                placeholder="Leer = ausgeblendet"
+              />
+            </label>
+            <label>
+              Linienstärke des Zeitverlaufs: {value.lineWidth} px
+              <input
+                aria-label="Linienstärke des Zeitverlaufs"
+                type="range"
+                min="1"
+                max="12"
+                step=".5"
+                value={value.lineWidth}
+                onChange={(e) => set('lineWidth', Number(e.target.value))}
+              />
+            </label>
+          </div>
+          <p className="muted">
+            Leere Titel werden nicht angezeigt. Der Zeitverlauf bleibt unabhängig von der Teambegrenzung
+            und zeigt die Zeit der tatsächlichen Höchstwerte.
+          </p>
+        </section>
+        <section className="panel">
           <h2>Ansichtswechsel</h2>
           {value.rotation.map((r, i) => (
             <div className="rotation-row" key={r.view}>
@@ -749,6 +818,10 @@ function DashboardAdmin({ ctx }: { ctx: Context }) {
             <h2>Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
             <div className="admin-chart-preview">
               <TeamChart snapshot={{ ...ctx.preview, dashboard: value }} />
+            </div>
+            <h2>Zeitverlauf-Vorschau {ctx.preview.event?.id === 'preview' ? '(Beispieldaten)' : ''}</h2>
+            <div className="admin-chart-preview">
+              <StatsChart snapshot={{ ...timelinePreview(ctx.preview), dashboard: value }} />
             </div>
           </section>
         }
@@ -855,6 +928,63 @@ function BrandingAdmin({ ctx }: { ctx: Context }) {
           </div>
         </section>
         <section className="panel">
+          <h2>Hintergrundbild & Bildschirmrahmen</h2>
+          <div className="form-grid">
+            <label>
+              Bildtransparenz: {value.backgroundTransparency} %
+              <input
+                aria-label="Bildtransparenz"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={value.backgroundTransparency}
+                onChange={(e) => set('backgroundTransparency', Number(e.target.value))}
+              />
+              <small>0 % = deckend, 100 % = unsichtbar</small>
+            </label>
+            <label>
+              Bildausrichtung
+              <select
+                value={value.backgroundFit}
+                onChange={(e) => set('backgroundFit', e.target.value as Branding['backgroundFit'])}
+              >
+                <option value="cover">Ausfüllen (ggf. zuschneiden)</option>
+                <option value="contain">Einpassen (unbeschnitten)</option>
+                <option value="fill">Strecken</option>
+              </select>
+            </label>
+            <label>
+              Bildebene
+              <select
+                value={value.backgroundLayer}
+                onChange={(e) => set('backgroundLayer', e.target.value as Branding['backgroundLayer'])}
+              >
+                <option value="background">Hintergrund</option>
+                <option value="frame">Vordergrund-Rahmen</option>
+              </select>
+            </label>
+            {value.backgroundLayer === 'frame' && (
+              <label>
+                Innenabstand des Rahmens: {value.frameInset} %
+                <input
+                  aria-label="Innenabstand des Rahmens"
+                  type="range"
+                  min="0"
+                  max="20"
+                  value={value.frameInset}
+                  onChange={(e) => set('frameInset', Number(e.target.value))}
+                />
+              </label>
+            )}
+          </div>
+          <p className="muted">
+            Für einen Rahmen ein PNG oder WebP mit transparentem Innenbereich verwenden, Bildebene
+            „Vordergrund-Rahmen“ wählen und die Bildtransparenz auf 0 % setzen. Der Innenabstand schützt
+            den Inhalt vor den Rändern.
+          </p>
+        </section>
+        <section className="panel">
           <h2>Farben & Effekte</h2>
           <div className="colors-grid">
             {(['primary', 'secondary', 'accent', 'background', 'text'] as const).map((key, i) => (
@@ -888,10 +1018,10 @@ function BrandingAdmin({ ctx }: { ctx: Context }) {
             </label>
           </div>
           <div className="checks">
-            {(['showClock', 'showLogo', 'reflections'] as const).map((k, i) => (
+            {(['showClock', 'showName', 'showLogo', 'reflections'] as const).map((k, i) => (
               <label className="check-label" key={k}>
                 <input type="checkbox" checked={value[k]} onChange={(e) => set(k, e.target.checked)} />
-                {['Uhrzeit anzeigen', 'Logo anzeigen', 'Glasreflexionen'][i]}
+                {['Uhrzeit anzeigen', 'Anwendungsname anzeigen', 'Logo anzeigen', 'Glasreflexionen'][i]}
               </label>
             ))}
           </div>
@@ -903,11 +1033,6 @@ function BrandingAdmin({ ctx }: { ctx: Context }) {
             style={
               {
                 background: value.background,
-                backgroundImage: value.backgroundId
-                  ? `linear-gradient(${value.background}bb,${value.background}dd),url(${mediaUrl(value.backgroundId)})`
-                  : undefined,
-                backgroundSize: 'cover',
-                backgroundPosition: 'center',
                 color: value.text,
                 fontFamily:
                   value.font === 'mono'
@@ -923,11 +1048,16 @@ function BrandingAdmin({ ctx }: { ctx: Context }) {
               } as React.CSSProperties
             }
           >
-            <Brand branding={value} />
-            <div className="admin-chart-preview">
-              <TeamChart snapshot={{ ...ctx.preview, branding: value }} />
+            <DisplayArtwork branding={value} />
+            <div className="display-safe-area" style={{ inset: artworkInset(value) }}>
+              <div className="branding-preview-content">
+                <Brand branding={value} />
+                <div className="admin-chart-preview">
+                  <TeamChart snapshot={{ ...ctx.preview, branding: value }} />
+                </div>
+                {value.footer && <small>{value.footer}</small>}
+              </div>
             </div>
-            {value.footer && <small>{value.footer}</small>}
           </div>
         </section>
         <div className="actions">

@@ -360,13 +360,39 @@ svg {
   height: 100dvh;
   min-height: 0;
   width: 100%;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.display-artwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
+  object-position: center;
+}
+.artwork-background {
+  z-index: 0;
+}
+.artwork-frame {
+  z-index: 2;
+}
+.display-safe-area {
+  position: absolute;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.display-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   padding: clamp(15px, 3vw, 55px) clamp(18px, 4vw, 72px) 0;
-  overflow: hidden;
-  background-size: cover;
-  background-position: center;
-  position: relative;
 }
 .display-header {
   display: flex;
@@ -377,6 +403,7 @@ svg {
   border-bottom: 1px solid var(--border);
 }
 .display-meta {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -996,7 +1023,24 @@ td .actions {
 .branding-preview {
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  aspect-ratio: 16 / 9;
+  min-height: 280px;
+}
+.branding-preview-content {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.branding-preview-content .admin-chart-preview {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 .modal-backdrop {
   position: fixed;
@@ -1278,14 +1322,15 @@ input[type='file']::file-selector-button {
     width: 34px;
     height: 34px;
   }
-  .display {
+  .display-inner {
     padding: 12px 9px 0;
   }
   .display-header {
     gap: 5px;
   }
   .display-meta .clock {
-    display: none;
+    font-size: 0.75rem;
+    white-space: nowrap;
   }
   .display-meta .status {
     font-size: 0;
@@ -1359,4 +1404,19 @@ input[type='file']::file-selector-button {
 }
 .distribution-row > span:not(.team-mark) {
   overflow-wrap: anywhere;
+}
+.bar-heading-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.bar-create-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.bar-create-fields:disabled {
+  opacity: 0.65;
 }

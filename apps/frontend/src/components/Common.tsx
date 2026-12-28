@@ -62,6 +62,7 @@ export function Empty({ title, description }: { title: string; description: stri
   );
 }
 export function Brand({ branding, compact = false }: { branding: Branding; compact?: boolean }) {
+  if (!branding.showName && !branding.showLogo && (!branding.subtitle || compact)) return null;
   return (
     <div className="brand">
       {branding.showLogo &&
@@ -74,12 +75,33 @@ export function Brand({ branding, compact = false }: { branding: Branding; compa
             <i />
           </div>
         ))}
-      <div>
-        <div className={'brand-title ' + (compact ? 'compact' : '')}>{branding.name}</div>
-        {branding.subtitle && !compact && <div className="brand-sub">{branding.subtitle}</div>}
-      </div>
+      {(branding.showName || (branding.subtitle && !compact)) && (
+        <div>
+          {branding.showName && (
+            <div className={'brand-title ' + (compact ? 'compact' : '')}>{branding.name}</div>
+          )}
+          {branding.subtitle && !compact && <div className="brand-sub">{branding.subtitle}</div>}
+        </div>
+      )}
     </div>
   );
+}
+/** Artwork is independent of the content: alpha, fit and foreground mode
+ * work identically in the live display and the admin preview. */
+export function DisplayArtwork({ branding }: { branding: Branding }) {
+  if (!branding.backgroundId) return null;
+  return (
+    <img
+      aria-hidden="true"
+      alt=""
+      className={'display-artwork artwork-' + branding.backgroundLayer}
+      src={mediaUrl(branding.backgroundId)}
+      style={{ opacity: 1 - branding.backgroundTransparency / 100, objectFit: branding.backgroundFit }}
+    />
+  );
+}
+export function artworkInset(branding: Branding) {
+  return branding.backgroundId && branding.backgroundLayer === 'frame' ? branding.frameInset + '%' : '0';
 }
 export function ScreenTools() {
   const [full, setFull] = useState(!!document.fullscreenElement);

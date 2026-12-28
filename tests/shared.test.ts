@@ -4,6 +4,8 @@ import {
   niceMax,
   selectTeams,
   series,
+  timeline,
+  brandingSchema,
   dashboardSchema,
 } from '../packages/shared/src/index.ts';
 import { defaultBranding } from '../packages/shared/src/index.ts';
@@ -44,6 +46,90 @@ describe('Dashboard', () => {
         rotation: defaultDashboard.rotation.map((r) => ({ ...r, enabled: false })),
       }).success,
     ).toBe(false);
+  });
+  it('ergänzt nur neue Einstellungen beim Laden von v1.0.0 und validiert Grenzen', () => {
+    const {
+      showName,
+      backgroundTransparency,
+      backgroundFit,
+      backgroundLayer,
+      frameInset,
+      ...oldBranding
+    } = defaultBranding;
+    const { teamTitle, statisticsTitle, lineWidth, ...oldDashboard } = defaultDashboard;
+    const b = brandingSchema.parse({
+      ...oldBranding,
+      name: 'Bestehender Name',
+      showLogo: false,
+      opacity: 77,
+    });
+    expect(b).toMatchObject({
+      name: 'Bestehender Name',
+      showLogo: false,
+      opacity: 77,
+      showName: true,
+      backgroundTransparency: 80,
+      frameInset: 5,
+    });
+    expect(dashboardSchema.parse({ ...oldDashboard, teamLimit: 2 })).toMatchObject({
+      teamLimit: 2,
+      teamTitle: 'Teamübersicht',
+      statisticsTitle: 'Zeitverlauf',
+      lineWidth: 3,
+    });
+    expect(brandingSchema.safeParse({ ...b, backgroundTransparency: 101 }).success).toBe(false);
+    expect(dashboardSchema.safeParse({ ...defaultDashboard, lineWidth: 0 }).success).toBe(false);
+    expect(
+      dashboardSchema.parse({ ...defaultDashboard, teamTitle: '', statisticsTitle: '' }).teamTitle,
+    ).toBe('');
+  });
+  it('behält exakte Höchstwerte aller Teams auch in langen, gebündelten Verläufen', () => {
+    const start = Date.UTC(2026, 0, 1),
+      end = start + 24 * 3600000;
+    const events = [
+      ['a', 1000, 3],
+      ['a', 2000, 5],
+      ['a', 3000, -5],
+      ['a', 4000, 5],
+      ['b', 5000, 2],
+      ['b', 6000, -1],
+    ] as const;
+    const snapshot: Snapshot = {
+      event: {
+        id: 'e',
+        name: 'Test',
+        status: 'ended',
+        createdAt: start,
+        startedAt: start,
+        endedAt: end,
+      },
+      teams: [team('a', 8), team('b', 1), team('c', 0)],
+      shots: events.map(([teamId, offset, delta], index) => ({
+        id: String(index),
+        teamId,
+        teamName: teamId,
+        timestamp: start + offset,
+        delta,
+        requestId: '',
+        reverseOf: null,
+        note: '',
+      })),
+      branding: defaultBranding,
+      dashboard: { ...defaultDashboard, teamLimit: 1 },
+      revision: 0,
+    };
+    const { points, peaks } = timeline(snapshot);
+    expect(peaks).toEqual([
+      { teamId: 'a', time: start + 2000, value: 8 },
+      { teamId: 'b', time: start + 5000, value: 2 },
+    ]);
+    expect(points.find((p) => p.time === start + 2000)).toMatchObject({ a: 8, b: 0 });
+    expect(points.at(-1)).toMatchObject({ a: 8, b: 1, c: 0 });
+    expect(timeline(snapshot, start + 3000, end).peaks[0]).toEqual({
+      teamId: 'a',
+      time: start + 4000,
+      value: 8,
+    });
   });
   it('berücksichtigt den Startwert und die Korrekturbuchung im Zeitverlauf', () => {
     const snapshot: Snapshot = {

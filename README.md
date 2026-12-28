@@ -1,4 +1,4 @@
-# ShotDuell
+# ShotDuell — v1.0.1
 
 Eine eigenständige, deutschsprachige, self-hosted Webanwendung zur neutralen Erfassung von Shots bzw. alkoholfreien Getränken pro Team bei Veranstaltungen. Originales Neon-Design, vertikale Shotglas-Diagramme, Live-Statistiken und eine touchoptimierte Bar-Oberfläche. Das Projekt verwendet keine Dateien, Grafiken oder Implementierungsdetails des als Inspiration genannten GitHub-Projekts.
 
@@ -35,12 +35,12 @@ Optional `.env.example` nach `.env` kopieren. Für Port 80 `HOST_PORT=80` setzen
 | `/dashboard` | Automatischer Wechsel zwischen Teamübersicht und Statistik, optional Zusammenfassung | Öffentlich |
 | `/leaderboard` | Feste Teamansicht | Öffentlich |
 | `/statistics` | Aktuelle sowie vergangene Eventstatistiken, Zeit- und Teamfilter | Öffentlich |
-| `/bar` | Team antippen, speichern, eigene letzte Buchung rückgängig machen | Bar-PIN oder Admin |
+| `/bar` | Team hinzufügen, antippen, speichern, eigene letzte Buchung rückgängig machen | Bar-PIN oder Admin |
 | `/admin` | Übersicht und Verwaltung | Admin |
 | `/admin/teams` | Teams inkl. Upload, Archivierung, Reaktivierung und Korrektur | Admin |
 | `/admin/events` | Events vorbereiten, kopieren, starten, beenden und archivieren | Admin |
-| `/admin/dashboard` | Layout, Top-X, Sortierung, Rotationsansichten, Dauer | Admin |
-| `/admin/branding` | Name, Logo, Favicon, Hintergrund, Farben, Effekte und Vorschau | Admin |
+| `/admin/dashboard` | Layout, Top-X, Sortierung, Rotation, Ansichtstitel und Linienstärke | Admin |
+| `/admin/branding` | Name, Logo, Favicon, Hintergrund/Rahmen, Farben, Effekte und Vorschau | Admin |
 | `/admin/history` | Historie, Korrekturen, CSV und JSON | Admin |
 | `/admin/security` | Passwort und PIN ändern | Admin |
 | `/admin/backup` | ZIP-Sicherung, Wiederherstellung und automatische Backups | Admin |
@@ -114,6 +114,8 @@ shotduell/
 
 ## Dokumentation
 
+- [Update von Version 1.0.0 auf 1.0.1](docs/UPDATE-v1.0.1.md)
+- [Änderungsprotokoll](CHANGELOG.md)
 - [Installation und Netzwerk](docs/INSTALLATION.md)
 - [Konfiguration und Bedienung](docs/CONFIGURATION.md)
 - [Architektur und Datenmodell](docs/ARCHITECTURE.md)
@@ -123,6 +125,8 @@ shotduell/
 - [Git und Mitarbeit](CONTRIBUTING.md)
 
 ## Updates
+
+Für bestehende Installationen: [Update-Anleitung für v1.0.1](docs/UPDATE-v1.0.1.md). Die neue Version benötigt keine Änderung an den SQLite-Tabellen; vorhandene Einstellungen werden um Standardwerte ergänzt.
 
 Nach Änderung des Quellcodes: zuerst Backup erstellen, anschließend `docker compose up -d --build`. Datenbankmigrationen laufen beim Start. Änderungen an Datenbank/API benötigen bei späteren Versionen neue Migrationen bzw. Tests.
 

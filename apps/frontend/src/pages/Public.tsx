@@ -8,10 +8,19 @@ import {
   Grid2X2,
   GlassWater,
 } from 'lucide-react';
-import { defaultBranding, selectTeams, mediaUrl } from '@shotduell/shared';
+import { defaultBranding, selectTeams } from '@shotduell/shared';
 import type { EventRecord, Snapshot } from '@shotduell/shared';
 import { useApp, api, eventPath, message } from '../services/api.ts';
-import { Alert, Brand, Empty, ScreenTools, Status, TeamMark } from '../components/Common.tsx';
+import {
+  Alert,
+  Brand,
+  Empty,
+  ScreenTools,
+  Status,
+  TeamMark,
+  DisplayArtwork,
+  artworkInset,
+} from '../components/Common.tsx';
 import { TeamChart, StatsChart, Summary } from '../components/Charts.tsx';
 export function Home() {
   const snapshot = useApp((s) => s.snapshot),
@@ -119,70 +128,76 @@ export function Display({ rotating = false }: { rotating?: boolean }) {
     visible = selectTeams(snapshot.teams, d),
     total = snapshot.teams.reduce((s, t) => s + t.count, 0);
   return (
-    <main
-      className={'display ' + (d.hideCursor && rotating ? 'hide-cursor' : '')}
-      style={{
-        backgroundImage: b.backgroundId
-          ? `linear-gradient(${b.background}bb,${b.background}dd),url(${mediaUrl(b.backgroundId)})`
-          : undefined,
-      }}
-    >
-      <header className="display-header">
-        <Brand branding={b} />
-        <div className="display-meta">
-          <Status />
-          {b.showClock && (
-            <span className="clock">
-              {new Intl.DateTimeFormat('de-DE', {
-                hour: '2-digit',
-                minute: '2-digit',
-                timeZone: d.timezone,
-              }).format(clock)}
+    <main className={'display ' + (d.hideCursor && rotating ? 'hide-cursor' : '')}>
+      <DisplayArtwork branding={b} />
+      <div className="display-safe-area" style={{ inset: artworkInset(b) }}>
+        <div className="display-inner">
+          <header className="display-header">
+            <Brand branding={b} />
+            <div className="display-meta">
+              <Status />
+              {b.showClock && (
+                <span className="clock">
+                  {new Intl.DateTimeFormat('de-DE', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    timeZone: d.timezone,
+                  }).format(clock)}
+                </span>
+              )}
+              <ScreenTools />
+            </div>
+          </header>
+          <div className="display-heading">
+            <div>
+              <p className="eyebrow">{snapshot.event?.name ?? 'Kein Event aktiv'}</p>
+              {(view === 'teams'
+                ? d.teamTitle
+                : view === 'statistics'
+                  ? d.statisticsTitle
+                  : 'Eventübersicht'
+              ).trim() && (
+                <h1>
+                  {view === 'teams'
+                    ? d.teamTitle
+                    : view === 'statistics'
+                      ? d.statisticsTitle
+                      : 'Eventübersicht'}
+                </h1>
+              )}
+            </div>
+            <div className="display-count">
+              <span>Gesamt erfasst</span>
+              <strong>{total}</strong>
+            </div>
+          </div>
+          {err && <div className="offline-banner">{err} · Zuletzt gespeicherter Stand</div>}
+          <section className="display-content" key={view}>
+            {view === 'teams' ? (
+              <TeamChart snapshot={snapshot} />
+            ) : view === 'statistics' ? (
+              <StatsChart snapshot={snapshot} />
+            ) : (
+              <Summary snapshot={snapshot} />
+            )}
+          </section>
+          <footer className="display-footer">
+            <span>
+              {view === 'teams'
+                ? visible.length + ' von ' + active.length + ' aktiven Teams'
+                : snapshot.teams.length + ' Teams'}{' '}
+              · {b.footer || 'Live-Erfassung'}
             </span>
+            <span>{rotating ? 'Automatischer Ansichtswechsel' : 'Feste Ansicht'}</span>
+          </footer>
+          {rotating && d.progress && (
+            <div className="rotation-track">
+              <div style={{ width: `${Math.min(100, (elapsed / seconds) * 100)}%` }} />
+            </div>
           )}
-          <ScreenTools />
-        </div>
-      </header>
-      <div className="display-heading">
-        <div>
-          <p className="eyebrow">{snapshot.event?.name ?? 'Kein Event aktiv'}</p>
-          <h1>
-            {view === 'teams'
-              ? 'Teamübersicht'
-              : view === 'statistics'
-                ? 'Zeitverlauf'
-                : 'Eventübersicht'}
-          </h1>
-        </div>
-        <div className="display-count">
-          <span>Gesamt erfasst</span>
-          <strong>{total}</strong>
         </div>
       </div>
-      {err && <div className="offline-banner">{err} · Zuletzt gespeicherter Stand</div>}
-      <section className="display-content" key={view}>
-        {view === 'teams' ? (
-          <TeamChart snapshot={snapshot} />
-        ) : view === 'statistics' ? (
-          <StatsChart snapshot={snapshot} />
-        ) : (
-          <Summary snapshot={snapshot} />
-        )}
-      </section>
-      <footer className="display-footer">
-        <span>
-          {view === 'teams'
-            ? visible.length + ' von ' + active.length + ' aktiven Teams'
-            : snapshot.teams.length + ' Teams'}{' '}
-          · {b.footer || 'Live-Erfassung'}
-        </span>
-        <span>{rotating ? 'Automatischer Ansichtswechsel' : 'Feste Ansicht'}</span>
-      </footer>
-      {rotating && d.progress && (
-        <div className="rotation-track">
-          <div style={{ width: `${Math.min(100, (elapsed / seconds) * 100)}%` }} />
-        </div>
-      )}
     </main>
   );
 }
@@ -277,7 +292,7 @@ export function Statistics() {
         <>
           <Summary snapshot={snapshot} />
           <section className="panel statistics-panel">
-            <h2>Kumulierter Zeitverlauf</h2>
+            {snapshot.dashboard.statisticsTitle.trim() && <h2>{snapshot.dashboard.statisticsTitle}</h2>}
             {from && to && new Date(from) > new Date(to) ? (
               <Alert>Der Startzeitpunkt liegt nach dem Endzeitpunkt.</Alert>
             ) : (

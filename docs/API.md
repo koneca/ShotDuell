@@ -21,6 +21,7 @@ Basis: /api/v1. JSON, außer Multipart-Uploads und Downloads. Fehler: HTTP-Statu
 | POST | /events/:id/archive | Admin |
 | GET | /teams?eventId=… | Öffentlich |
 | POST | /teams | Admin, eventId, TeamInput |
+| POST | /bar/teams | Bar/Admin, eventId, requestId (UUID), name, shortName, color, emoji |
 | PATCH | /teams/:id | Admin, TeamInput |
 | DELETE | /teams/:id | Admin, archivieren; ?hard=true nur ohne Historie |
 | POST | /teams/:id/reactivate | Admin |
@@ -48,6 +49,12 @@ Basis: /api/v1. JSON, außer Multipart-Uploads und Downloads. Fehler: HTTP-Statu
 ### Snapshot
 
 Gemeinsame Typen und Schemas sind verbindlich in packages/shared/src/index.ts. Snapshot enthält event (oder null), teams (inkl. count/active), shots, branding, dashboard und revision. Öffentliche Einzelbuchungen enthalten keine Sitzungs-ID, Request-ID oder Notiz. Entwürfe sind für nicht angemeldete Geräte nicht sichtbar.
+
+### Team in der Bar anlegen
+
+POST /api/v1/bar/teams ist ausschließlich für das aktuell laufende Event verfügbar. Die Anfrage enthält dessen ID, eine zufällige UUID als requestId und die Felder name, shortName, color und emoji. Logo, Reihenfolge und weitere Admin-Felder sind nicht erlaubt. Die neue Team-ID ist die requestId; eine identische Wiederholung liefert 200 statt 201. Bei abweichenden Daten oder inaktivem Event wird die Anfrage abgelehnt. Neue Teams werden am Ende einsortiert.
+
+Neue Branding-Felder (showName, backgroundTransparency, backgroundFit, backgroundLayer, frameInset) und Dashboard-Felder (teamTitle, statisticsTitle, lineWidth) erhalten beim Lesen alter JSON-Konfigurationen die Zod-Standardwerte. Details und Grenzen in packages/shared/src/index.ts.
 
 ### Beispiel Buchung
 

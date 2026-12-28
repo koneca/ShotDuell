@@ -79,6 +79,51 @@ describe.sequential('API / Datenbank', () => {
     expect((await request('/events', 'POST', { name: 'X' }, 'bar')).status).toBe(403);
     expect((await request('/events', 'POST', { name: 'X' }, 'admin', false)).status).toBe(403);
   });
+  it('liefert alte globale und Event-Konfigurationen mit neuen Defaults, ohne Zugangsdaten zu ändern', async () => {
+    const { db, setConfig, getConfig } = await import('../apps/backend/src/database/db.ts');
+    const { showName, backgroundTransparency, backgroundFit, backgroundLayer, frameInset, ...oldBrand } =
+      defaultBranding;
+    const { teamTitle, statisticsTitle, lineWidth, ...oldDashboard } = defaultDashboard;
+    const adminHash = getConfig('adminHash'),
+      barHash = getConfig('barHash');
+    setConfig('branding', { ...oldBrand, name: 'Bestehendes Branding', showLogo: false, glow: 23 });
+    setConfig('dashboard', { ...oldDashboard, teamLimit: 4 });
+    const global = await request('/settings/global', 'GET', undefined, 'admin');
+    expect(global.body.branding).toMatchObject({
+      name: 'Bestehendes Branding',
+      showLogo: false,
+      showName: true,
+      backgroundTransparency: 80,
+      glow: 23,
+    });
+    expect(global.body.dashboard).toMatchObject({
+      teamLimit: 4,
+      lineWidth: 3,
+      teamTitle: 'Teamübersicht',
+    });
+    const draft = await request('/events', 'POST', { name: 'Alte Veranstaltung' }, 'admin');
+    db.prepare('UPDATE events SET branding=?,dashboard=? WHERE id=?').run(
+      JSON.stringify({ ...oldBrand, name: 'Altes Event', opacity: 65 }),
+      JSON.stringify({ ...oldDashboard, layout: 'tiles', teamLimit: 3 }),
+      draft.body.id,
+    );
+    const oldEvent = await request('/snapshot?eventId=' + draft.body.id, 'GET', undefined, 'admin');
+    expect(oldEvent.status).toBe(200);
+    expect(oldEvent.body.branding).toMatchObject({
+      name: 'Altes Event',
+      opacity: 65,
+      showName: true,
+      backgroundLayer: 'background',
+    });
+    expect(oldEvent.body.dashboard).toMatchObject({
+      layout: 'tiles',
+      teamLimit: 3,
+      statisticsTitle: 'Zeitverlauf',
+    });
+    expect(getConfig('adminHash')).toBe(adminHash);
+    expect(getConfig('barHash')).toBe(barHash);
+    // Keep legacy JSON present throughout the rest of the test suite.
+  });
   it('erstellt Event, Teams und verhindert zwei aktive Events', async () => {
     let res = await request('/events', 'POST', { name: 'Testevent' }, 'admin');
     expect(res.status).toBe(201);
@@ -90,6 +135,54 @@ describe.sequential('API / Datenbank', () => {
     expect((await request('/events/' + eventId + '/start', 'POST', {}, 'admin')).status).toBe(200);
     const other = await request('/events', 'POST', { name: 'Anderes Event' }, 'admin');
     expect((await request('/events/' + other.body.id + '/start', 'POST', {}, 'admin')).status).toBe(409);
+  });
+  it('erlaubt Bar-Team-Anlage nur für das aktuelle Event und behandelt Wiederholungen idempotent', async () => {
+    const input = {
+      eventId,
+      requestId: randomUUID(),
+      name: 'Bar-Team',
+      color: '#36cfff',
+      emoji: '',
+      shortName: 'BT',
+    };
+    expect((await request('/bar/teams', 'POST', input)).status).toBe(401);
+    expect((await request('/bar/teams', 'POST', input, 'bar', false)).status).toBe(403);
+    expect(
+      (await request('/bar/teams', 'POST', { ...input, eventId: randomUUID() }, 'bar')).status,
+    ).toBe(409);
+    expect((await request('/bar/teams', 'POST', { ...input, logoId: randomUUID() }, 'bar')).status).toBe(
+      400,
+    );
+    const first = await request('/bar/teams', 'POST', input, 'bar');
+    expect(first.status).toBe(201);
+    expect(first.body).toMatchObject({
+      id: input.requestId,
+      count: 0,
+      active: true,
+      logoId: null,
+      name: 'Bar-Team',
+    });
+    const repeat = await request('/bar/teams', 'POST', input, 'bar');
+    expect(repeat.status).toBe(200);
+    expect(repeat.body.id).toBe(first.body.id);
+    expect((await request('/bar/teams', 'POST', { ...input, name: 'Andere Daten' }, 'bar')).status).toBe(
+      409,
+    );
+    expect(
+      (
+        await request(
+          '/teams/' + first.body.id,
+          'PATCH',
+          { name: 'Bearbeitung', color: '#ffffff' },
+          'bar',
+        )
+      ).status,
+    ).toBe(403);
+    expect((await request('/teams/' + first.body.id, 'DELETE', {}, 'bar')).status).toBe(403);
+    const state = await request('/snapshot');
+    expect(state.body.teams.filter((team: { name: string }) => team.name === 'Bar-Team')).toHaveLength(
+      1,
+    );
   });
   it('schreibt parallele Erfassungen atomar und wiederholte IDs nur einmal', async () => {
     const client = connectSocket(base, { transports: ['websocket'], reconnection: false });
@@ -154,7 +247,16 @@ describe.sequential('API / Datenbank', () => {
     });
     expect(wrong.status).toBe(403);
     const sharp = (await import('sharp')).default;
-    const png = await sharp({ create: { width: 12, height: 8, channels: 3, background: '#ff4488' } })
+    const pixels = Buffer.alloc(12 * 8 * 4);
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 12; x++) {
+        const i = (y * 12 + x) * 4;
+        pixels[i] = 255;
+        pixels[i + 1] = 68;
+        pixels[i + 2] = 136;
+        pixels[i + 3] = x === 0 || x === 11 || y === 0 || y === 7 ? 255 : 0;
+      }
+    const png = await sharp(pixels, { raw: { width: 12, height: 8, channels: 4 } })
       .png()
       .toBuffer();
     const form = new FormData();
@@ -169,6 +271,8 @@ describe.sequential('API / Datenbank', () => {
     const media = await fetch(base + '/api/v1/media/' + id);
     expect(media.status).toBe(200);
     expect(media.headers.get('content-type')).toContain('image/webp');
+    const alpha = await sharp(Buffer.from(await media.arrayBuffer())).stats();
+    expect(alpha.channels[3]).toMatchObject({ min: 0, max: 255 });
     expect(
       (
         await request(
@@ -186,7 +290,13 @@ describe.sequential('API / Datenbank', () => {
         await request(
           '/settings?eventId=' + eventId,
           'PATCH',
-          { ...defaultDashboard, teamLimit: 3 },
+          {
+            ...defaultDashboard,
+            teamLimit: 3,
+            teamTitle: 'Übersicht neu',
+            statisticsTitle: '',
+            lineWidth: 7,
+          },
           'admin',
         )
       ).status,
@@ -196,7 +306,15 @@ describe.sequential('API / Datenbank', () => {
         await request(
           '/branding?eventId=' + eventId,
           'PATCH',
-          { ...defaultBranding, name: 'Event-Marke' },
+          {
+            ...defaultBranding,
+            name: 'Event-Marke',
+            showName: false,
+            backgroundTransparency: 25,
+            backgroundLayer: 'frame',
+            backgroundFit: 'fill',
+            frameInset: 8,
+          },
           'admin',
         )
       ).status,
@@ -204,8 +322,20 @@ describe.sequential('API / Datenbank', () => {
     expect((await request('/teams/' + teamId + '?hard=true', 'DELETE', {}, 'admin')).status).toBe(409);
     expect((await request('/teams/' + teamId, 'DELETE', {}, 'admin')).status).toBe(200);
     const s = await request('/snapshot');
-    expect(s.body.dashboard.teamLimit).toBe(3);
-    expect(s.body.branding.name).toBe('Event-Marke');
+    expect(s.body.dashboard).toMatchObject({
+      teamLimit: 3,
+      teamTitle: 'Übersicht neu',
+      statisticsTitle: '',
+      lineWidth: 7,
+    });
+    expect(s.body.branding).toMatchObject({
+      name: 'Event-Marke',
+      showName: false,
+      backgroundTransparency: 25,
+      backgroundLayer: 'frame',
+      backgroundFit: 'fill',
+      frameInset: 8,
+    });
     expect(s.body.teams[0].active).toBe(false);
     expect(s.body.shots).toHaveLength(3);
     expect(
@@ -213,6 +343,16 @@ describe.sequential('API / Datenbank', () => {
     ).toBe(409);
     expect((await request('/events/' + eventId + '/end', 'POST', {}, 'admin')).status).toBe(200);
     expect((await request('/snapshot')).body.event).toBeNull();
+    expect(
+      (
+        await request(
+          '/bar/teams',
+          'POST',
+          { eventId, requestId: randomUUID(), name: 'Kein Team', color: '#ffffff' },
+          'bar',
+        )
+      ).status,
+    ).toBe(409);
     expect((await request('/snapshot?eventId=' + eventId)).body.teams[0].count).toBe(1);
   });
   it('erstellt konsistentes ZIP und stellt es wieder her', async () => {

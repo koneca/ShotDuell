@@ -13,6 +13,8 @@ Ein beendetes Event wird nicht erneut gestartet. Ein neues Event aus dessen Vorl
 
 Name (max. 70 Zeichen), Kurzname (24), HEX-Farbe, Unicode-Emoji, optionales Logo und numerische Reihenfolge. Die Sortierreihenfolge kann über die Zahl verändert werden. Bei fehlendem Logo wird Emoji/Initiale verwendet. Archivierte Teams sind nicht mehr in der Bar und im Top-X-Dashboard, aber in historischen Daten verfügbar.
 
+In der Bar-Ansicht können eingeloggte Bar-Mitarbeitende über „Team hinzufügen“ neue Teams im laufenden Event anlegen (Name, Kurzname, Farbe, Emoji). Neue Teams beginnen bei null und werden am Ende der manuellen Reihenfolge einsortiert. Teamlogos, nachträgliche Bearbeitung, Archivierung und Löschung bleiben Admin-Aufgaben.
+
 Zum Korrigieren als Admin die Differenz eingeben (z. B. von 12 auf 10: -2) und einen Grund angeben. Korrekturen werden nicht als Löschen alter Daten implementiert. Zähler können nicht negativ werden. Für einen Reset auf null die Differenz -aktueller Wert buchen.
 
 ## Dashboard
@@ -24,18 +26,31 @@ Zum Korrigieren als Admin die Differenz eingeben (z. B. von 12 auf 10: -2) und e
 - Skalierung: gemeinsame Y-Achse, Mindestskala 10, Mindestfreiraum ca. 15 %, sinnvolle Zahlenintervalle.
 - Standardrotation: 30 s Teamübersicht, 20 s Statistik; 10 s Eventübersicht optional. Jede Ansicht ist ein-/ausschaltbar; mindestens eine aktiv. Reihenfolge frei wählbar.
 - Feste Teamansicht /leaderboard ohne Rotation.
-- Animationen, Fortschrittsbalken, Mauszeiger und Zeitzone konfigurierbar.
+- Animationen, Fortschrittsbalken, Mauszeiger und Zeitzone konfigurierbar. Die eingeblendete Dashboard-Uhr zeigt Stunden, Minuten und Sekunden.
+- Titel der Teamübersicht und des Zeitverlaufs frei editierbar (maximal 80 Zeichen); ein leerer Titel blendet ihn aus.
+- Zeitverlauf: geglättete, monotone Linien, Linienstärke 1–12 px (Standard 3 px). Alle Teams des Events werden unabhängig von Top-X berücksichtigt. Auf /statistics bleibt der manuelle Team- und Zeitfilter verfügbar.
+- Je Team zeigt eine kleine farblich passende Bubble den Zeitpunkt des ersten tatsächlich erreichten positiven Höchstwertes (in der eingestellten Dashboard-Zeitzone, einschließlich Sekunden). Korrekturen und Rückbuchungen fließen in diese Berechnung ein. Teams ohne positiven Wert erhalten keine Bubble; bei Zeitfilter zählt der sichtbare Zeitraum einschließlich des Anfangsbestands.
 
 Dashboard und Bar reagieren auf Socket.IO-Invalidierungen. Bei Netzwerkabbruch werden die letzten Daten sichtbar gehalten und gekennzeichnet; die Bar blockiert neue Buchungen.
 
 ## Branding
 
 Standardmäßig dunkler Hintergrund, Magenta/Cyan/Violett und Systemschrift. Global sowie pro Event:
-- Name, Untertitel, Eventname (unter Events), Footer, Logo, Hintergrundbild, Favicon.
+- Name, Untertitel, Eventname (unter Events), Footer, Logo, Hintergrundbild, Favicon. Name und Logo sind unabhängig voneinander ein-/ausblendbar; Untertitel bleibt separat eingestellt.
 - Primär-, Sekundär-, Akzent-, Hintergrund- und Textfarbe.
 - Drei lokal vorhandene Schriftfamilien, Neon-Intensität, Glasfüllung, Reflexionen, Uhrzeit und Logo.
 
+Hintergrundbild/Rahmen:
+- Bildtransparenz: 0 % = vollständig sichtbar, 100 % = unsichtbar (Standard 80 %, ähnlich der bisherigen Darstellung).
+- Anpassung: bildschirmfüllend (ggf. Beschnitt), vollständig sichtbar (Seitenverhältnis erhalten) oder gestreckt.
+- Ebene: Hintergrund oder Vordergrund-Rahmen. Für einen Rahmen ein PNG oder WebP mit transparentem Zentrum verwenden. Der Innenabstand (0–20 %, Standard 5 %) hält den Dashboard-Inhalt von den Bildschirmrändern fern; je nach Grafik anpassen. Branding-Vorschau kontrollieren.
+- Rahmen liegt über dem Bildschirm ohne Eingaben abzufangen; diese Option gilt für Dashboard- und feste Teamansicht.
+
 Bilder: PNG, JPEG, WebP, GIF, AVIF bis 5 MiB. Serverseitig in WebP bis 1920 × 1920 umgewandelt; animierte Dateien werden als Standbild verarbeitet. SVG nicht als Upload zulässig. Keine externen Bild-URLs; Uploads befinden sich in /data/uploads. Nicht verwendete Bilder werden absichtlich nicht automatisch gelöscht, damit Referenzen historischer Events nicht verloren gehen.
+
+## Kompatibilität
+
+Gespeicherte Branding- und Dashboard-Einstellungen aus 1.0.0 werden beim Lesen um neue Standardwerte ergänzt. Das gilt auch für Event-Overrides und historische Events; Datenbanktabellen, Buchungen und bestehende Zugangsdaten bleiben unverändert.
 
 ## Umgebungsvariablen
 

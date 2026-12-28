@@ -72,7 +72,8 @@ Lokales HTTP ist **kein** Transportschutz. Das System ist für ein vertrauenswü
 
 - Ein aktives Event, keine zentrale Cloud-Mehrmandantenfähigkeit.
 - Der vollständige Snapshot enthält auch die Erfassungshistorie eines Events. Für typische Party-/Eventgrößen geeignet; bei sehr großen/langen Events sollte die Statistik auf serverseitige Aggregation und Pagination erweitert werden.
-- Ereigniszeitreihe wird auf bis zu ungefähr 240 Datenpunkte gebündelt. Die exakten Rohbuchungen sind im Verlauf und Export erhalten.
+- Ereigniszeitreihe wird auf ungefähr 240 Zeitintervalle verdichtet. Je Team bleibt der exakte erste positive Höchstwert mit seinem echten Zeitstempel zusätzlich erhalten; die monotone Darstellung und die Peak-Bubbles sind reine Visualisierung. Der Verlauf berücksichtigt alle Teams unabhängig von Top-X; manuelle Statistikfilter bleiben möglich. Die exakten Rohbuchungen sind im Verlauf und Export erhalten.
+- Version 1.0.1 erweitert nur das JSON-Einstellungsschema mit abwärtskompatiblen Standardwerten und verwendet weiterhin die initiale Datenbankmigration. Die Bar-Team-Erstellung ist ein separater Endpunkt mit Feld-Allowlist, Event-Prüfung und idempotenter UUID.
 - Audit-Liste enthält administrative Aktionen; Login-/Sicherheitsereignisse sind nicht als eigener vollständiger Security-Audit-Stream implementiert.
 - Settings direkt pro Event als JSON (statt eigener Tabellen), credentials in config; API und Trennung der Verantwortlichkeiten bleiben erhalten.
 - Backup wird lokal als begrenztes ZIP erstellt und eingelesen (maximal 150 MiB). Kein Streaming großer Archive.

@@ -61,10 +61,10 @@ export function snapshot(eventId?: string, privateFields = false): Snapshot {
     shots: event ? getShots(event.id, privateFields) : [],
     branding: row?.branding
       ? brandingSchema.parse(JSON.parse(row.branding))
-      : (getConfig<Branding>('branding') ?? defaultBranding),
+      : brandingSchema.parse(getConfig('branding') ?? defaultBranding),
     dashboard: row?.dashboard
       ? dashboardSchema.parse(JSON.parse(row.dashboard))
-      : (getConfig<DashboardSettings>('dashboard') ?? defaultDashboard),
+      : dashboardSchema.parse(getConfig('dashboard') ?? defaultDashboard),
     revision: getConfig<number>('revision') ?? 0,
   };
 }
@@ -117,12 +117,11 @@ export function eventAction(id: string, action: string) {
     return getEvent(id)!;
   })();
 }
-export function insertTeam(eventId: string, t: TeamInput) {
+export function insertTeam(eventId: string, t: TeamInput, id: string = randomUUID()) {
   const event = getEvent(eventId);
   assert(event, 'Event nicht gefunden', 404);
   assert(['active', 'draft'].includes(event.status), 'Event ist abgeschlossen');
   checkMedia(t.logoId);
-  const id = randomUUID();
   db.prepare('INSERT INTO teams VALUES(?,?,?,?,?,?,?,?,1)').run(
     id,
     eventId,
@@ -134,6 +133,40 @@ export function insertTeam(eventId: string, t: TeamInput) {
     t.sortOrder,
   );
   return listTeams(eventId).find((x) => x.id === id)!;
+}
+// A bar session may create a team only for the current active event. The
+// client UUID doubles as the team ID to make retrying an uncertain request safe.
+export function insertBarTeam(
+  eventId: string,
+  t: Pick<TeamInput, 'name' | 'shortName' | 'color' | 'emoji'>,
+  requestId: string,
+) {
+  return db.transaction(() => {
+    assert(activeEvent()?.id === eventId, 'Das ausgewählte Event ist nicht mehr aktiv', 409);
+    const teams = listTeams(eventId);
+    const existing = teams.find((team) => team.id === requestId);
+    if (existing) {
+      assert(
+        existing.name === t.name &&
+          existing.shortName === t.shortName &&
+          existing.color === t.color &&
+          existing.emoji === t.emoji,
+        'Anfrage-ID bereits verwendet',
+        409,
+      );
+      return { team: existing, duplicate: true };
+    }
+    assert(
+      !db.prepare('SELECT id FROM teams WHERE id=?').get(requestId),
+      'Anfrage-ID bereits verwendet',
+      409,
+    );
+    const sortOrder = Math.min(
+      10000,
+      teams.reduce((max, team) => Math.max(max, team.sortOrder), -1) + 1,
+    );
+    return { team: insertTeam(eventId, { ...t, logoId: null, sortOrder }, requestId), duplicate: false };
+  })();
 }
 export function findTeam(id: string) {
   const row = db.prepare('SELECT event_id eventId FROM teams WHERE id=?').get(id) as

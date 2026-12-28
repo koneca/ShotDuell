@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   LineChart,
+  Customized,
   Line,
   XAxis,
   YAxis,
@@ -10,8 +11,8 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
-import { niceMax, selectTeams, series, mediaUrl } from '@shotduell/shared';
-import type { Snapshot, Team } from '@shotduell/shared';
+import { niceMax, selectTeams, timeline, mediaUrl } from '@shotduell/shared';
+import type { Snapshot, Team, TimelinePeak } from '@shotduell/shared';
 import { Empty, TeamMark } from './Common.tsx';
 function useDimensions() {
   const ref = useRef<HTMLDivElement>(null),
@@ -275,6 +276,128 @@ export function TeamChart({ snapshot }: { snapshot: Snapshot }) {
     );
   return <ShotGlassChart snapshot={snapshot} teams={teams} />;
 }
+type PeakChartState = {
+  xAxisMap?: Record<string, { scale: (value: number) => number }>;
+  yAxisMap?: Record<string, { scale: (value: number) => number }>;
+  offset?: { left: number; top: number; width: number; height: number };
+};
+type Bubble = { x: number; y: number; w: number; h: number };
+/** Place compact labels around the true data points. Shift nearby labels
+ * rather than letting them overlap in the usual small-team dashboard.
+ * Leader lines retain the connection when a label needs to move. */
+function PeakOverlay({
+  peaks,
+  teams,
+  timezone,
+  background,
+  text,
+  xAxisMap,
+  yAxisMap,
+  offset,
+}: PeakChartState & {
+  peaks: TimelinePeak[];
+  teams: Team[];
+  timezone: string;
+  background: string;
+  text: string;
+}) {
+  const xScale = xAxisMap?.['0']?.scale,
+    yScale = yAxisMap?.['0']?.scale;
+  if (!xScale || !yScale || !offset || offset.width < 5 || offset.height < 5) return null;
+  const formatter = new Intl.DateTimeFormat('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: timezone,
+  });
+  const w = Math.min(68, offset.width),
+    h = 22;
+  const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+  const minX = offset.left,
+    maxX = offset.left + offset.width - w;
+  const minY = Math.max(2, offset.top - 28),
+    maxY = Math.max(minY, offset.top + offset.height - h);
+  const used: Bubble[] = [];
+  const overlaps = (a: Bubble, b: Bubble) =>
+    a.x < b.x + b.w + 4 && a.x + a.w + 4 > b.x && a.y < b.y + b.h + 4 && a.y + a.h + 4 > b.y;
+  return (
+    <g className="peak-bubbles" pointerEvents="none">
+      {peaks.map((peak) => {
+        const team = teams.find((t) => t.id === peak.teamId);
+        if (!team) return null;
+        const cx = xScale(peak.time),
+          cy = yScale(peak.value);
+        if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+        const candidates: Bubble[] = [];
+        const add = (x: number, y: number) =>
+          candidates.push({ x: clamp(x, minX, maxX), y: clamp(y, minY, maxY), w, h });
+        add(cx - w / 2, cy - h - 10);
+        add(cx - w / 2, cy + 10);
+        for (let ring = 1; ring <= 6; ring++) {
+          for (const v of [-1, 1])
+            for (const u of [0, -1, 1, -2, 2])
+              add(cx - w / 2 + u * (w / 2 + 4) * ring, cy + (v < 0 ? -h - 10 : 10) + v * ring * (h + 4));
+        }
+        const candidate =
+          candidates.find((c) => used.every((u) => !overlaps(c, u))) ??
+          candidates.reduce(
+            (best, c) =>
+              used.filter((u) => overlaps(c, u)).length < used.filter((u) => overlaps(best, u)).length
+                ? c
+                : best,
+            candidates[0],
+          );
+        used.push(candidate);
+        const time = formatter.format(peak.time);
+        const endX = clamp(cx, candidate.x, candidate.x + w),
+          endY = clamp(cy, candidate.y, candidate.y + h);
+        return (
+          <g
+            key={team.id}
+            data-peak-team={team.id}
+            aria-label={team.name + ': ' + peak.value + ' um ' + time}
+          >
+            <title>
+              {team.name}: {peak.value} um {time}
+            </title>
+            <line
+              x1={cx}
+              y1={cy}
+              x2={endX}
+              y2={endY}
+              stroke={team.color}
+              strokeWidth={1.2}
+              opacity={0.8}
+            />
+            <circle cx={cx} cy={cy} r={3.5} fill={team.color} stroke={background} strokeWidth={1.5} />
+            <rect
+              x={candidate.x}
+              y={candidate.y}
+              width={w}
+              height={h}
+              rx={h / 2}
+              fill={background}
+              stroke={team.color}
+              strokeWidth={1.5}
+            />
+            <text
+              x={candidate.x + w / 2}
+              y={candidate.y + h / 2}
+              dominantBaseline="central"
+              textAnchor="middle"
+              fill={text}
+              fontSize={Math.min(11.5, w / 6)}
+              fontWeight={650}
+            >
+              {time}
+            </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 export function StatsChart({
   snapshot,
   selected,
@@ -291,8 +414,15 @@ export function StatsChart({
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, []);
-  const data = useMemo(
-    () => series(snapshot, from, to ?? snapshot.event?.endedAt ?? now),
+  const { points: data, peaks } = useMemo(
+    () =>
+      timeline(
+        snapshot,
+        from,
+        to ??
+          snapshot.event?.endedAt ??
+          snapshot.shots.reduce((last, shot) => Math.max(last, shot.timestamp), now),
+      ),
     [snapshot, from, to, now],
   );
   const teams = snapshot.teams.filter((t) => !selected || selected.includes(t.id));
@@ -312,7 +442,7 @@ export function StatsChart({
   return (
     <div className="stats-chart">
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 22, right: 25, bottom: 12, left: 2 }}>
+        <LineChart data={data} margin={{ top: 34, right: 25, bottom: 12, left: 2 }}>
           <CartesianGrid stroke="currentColor" strokeOpacity={0.12} strokeDasharray="4 6" />
           <XAxis
             dataKey="time"
@@ -343,16 +473,29 @@ export function StatsChart({
           {teams.map((t) => (
             <Line
               key={t.id}
-              type="stepAfter"
+              type="monotoneX"
               dataKey={t.id}
               name={t.name}
               stroke={t.color}
-              strokeWidth={3}
+              strokeWidth={snapshot.dashboard.lineWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
               dot={false}
               isAnimationActive={false}
               connectNulls
             />
           ))}
+          <Customized
+            component={
+              <PeakOverlay
+                peaks={peaks}
+                teams={teams}
+                timezone={snapshot.dashboard.timezone}
+                background={snapshot.branding.background}
+                text={snapshot.branding.text}
+              />
+            }
+          />
         </LineChart>
       </ResponsiveContainer>
     </div>

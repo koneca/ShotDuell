@@ -32,6 +32,7 @@ import {
   createEvent,
   eventAction,
   insertTeam,
+  insertBarTeam,
   updateTeam,
   archiveTeam,
   reactivate,
@@ -43,7 +44,13 @@ import {
   resetSettings,
 } from './services/store.ts';
 import { backupList, backupPath, createBackup, restoreBackup, maintenance } from './services/backup.ts';
-import { brandingSchema, dashboardSchema, teamSchema } from '@shotduell/shared';
+import {
+  brandingSchema,
+  dashboardSchema,
+  teamSchema,
+  defaultBranding,
+  defaultDashboard,
+} from '@shotduell/shared';
 import type { Request, Response, NextFunction } from 'express';
 const id = z.string().uuid();
 const eventQuery = z.string().uuid().optional();
@@ -182,8 +189,8 @@ export function makeApp(notify: (type: string, revision: number) => void = () =>
   });
   api.get('/settings/global', admin, (_req, res) =>
     res.json({
-      branding: getConfig('branding'),
-      dashboard: getConfig('dashboard'),
+      branding: brandingSchema.parse(getConfig('branding') ?? defaultBranding),
+      dashboard: dashboardSchema.parse(getConfig('dashboard') ?? defaultDashboard),
       autoBackup: !!getConfig('autoBackup'),
     }),
   );
@@ -215,6 +222,16 @@ export function makeApp(notify: (type: string, revision: number) => void = () =>
     const t = insertTeam(x.eventId, x);
     signal(req, 'teams:created', t.id);
     res.status(201).json(t);
+  });
+  api.post('/bar/teams', bar, (req, res) => {
+    const { eventId, requestId, ...input } = teamSchema
+      .pick({ name: true, shortName: true, color: true, emoji: true })
+      .extend({ eventId: id, requestId: id })
+      .strict()
+      .parse(req.body);
+    const result = insertBarTeam(eventId, input, requestId);
+    if (!result.duplicate) signal(req, 'teams:created', result.team.id);
+    res.status(result.duplicate ? 200 : 201).json(result.team);
   });
   api.patch('/teams/:id', admin, (req, res) => {
     const t = updateTeam(endpointId(req), teamSchema.parse(req.body));
